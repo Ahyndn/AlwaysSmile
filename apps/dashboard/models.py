@@ -131,10 +131,29 @@ class SalesChannel(models.Model):
         return self.get_code_display()
 
 
+
 class MerchandiseProduct(models.Model):
     external_id = models.PositiveIntegerField(unique=True)
 
     title = models.CharField(max_length=250)
+
+    # Product identification
+    sku = models.CharField(
+        max_length=100,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+
+    barcode = models.CharField(
+        max_length=100,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+
     category = models.CharField(max_length=100, blank=True)
     brand = models.CharField(max_length=150, blank=True)
 
@@ -184,11 +203,15 @@ class MerchandiseProduct(models.Model):
 
     @property
     def is_available_in_store(self):
-        return self.sales_channels.filter(code="in_person").exists()
+        return self.sales_channels.filter(
+            code="in_person"
+        ).exists()
 
     @property
     def is_available_online(self):
-        return self.sales_channels.filter(code__in=["online", "mobile"]).exists()
+        return self.sales_channels.filter(
+            code__in=["online", "mobile"]
+        ).exists()
 
     def __str__(self):
         return self.title

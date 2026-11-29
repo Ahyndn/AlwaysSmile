@@ -1,128 +1,344 @@
 
-.legend-dot {
+
+/* ========================================================
+   MERCHANDISE — FLOOR PLAN & LEGEND
+   Scoped component styles; Tailwind-compatible.
+   ======================================================== */
+
+
+/* FLOOR PLAN LEGEND */
+
+#merchandiseApp .legend-dot {
     display: inline-block;
+    flex: 0 0 11px;
     width: 11px;
     height: 11px;
-    border-radius: 3px;
     margin-right: 5px;
+    border-radius: 3px;
+    vertical-align: middle;
 }
 
-.floor-room {
+
+/* FLOOR ROOMS */
+
+#merchandiseApp .floor-room {
     position: absolute;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    flex-direction: column;
-    border: 1px solid #94a3b8;
+
+    min-width: 0;
+    min-height: 0;
     padding: 2px;
+
     overflow: hidden;
     text-align: center;
+    overflow-wrap: anywhere;
+
     color: #374151;
     font-size: clamp(7px, 0.8vw, 11px);
     line-height: 1.3;
+
+    border: 1px solid #94a3b8;
 }
 
-.floor-fixture {
+
+/* FLOOR FIXTURES */
+
+#merchandiseApp .floor-fixture {
     position: absolute;
     display: flex;
     align-items: center;
     justify-content: center;
+
+    min-width: 0;
+    min-height: 0;
+    padding: 2px;
+
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    text-align: center;
+
     border: 2px solid #1d4ed8;
     border-radius: 5px;
-    background: #2563eb;
-    color: white;
-    font-size: 10px;
+
+    background-color: #2563eb;
+    color: #ffffff;
+
+    font-size: clamp(7px, 0.75vw, 10px);
+
     cursor: pointer;
-    padding: 2px;
-    overflow: hidden;
-    transition: background 0.15s, outline 0.15s;
+
+    transition:
+        background-color 0.15s ease,
+        outline 0.15s ease;
 }
 
-.floor-fixture:hover {
-    background: #1d4ed8;
+
+/* FIXTURE HOVER */
+
+#merchandiseApp .floor-fixture:hover {
+    background-color: #1d4ed8;
     outline: 3px solid #93c5fd;
     outline-offset: 2px;
 }
 
-.floor-fixture.selected {
+
+/* SELECTED FIXTURE */
+
+#merchandiseApp .floor-fixture.selected {
     outline: 3px solid #f59e0b;
     outline-offset: 2px;
 }
 
-.floor-architecture {
+
+/* KEYBOARD ACCESSIBILITY */
+
+#merchandiseApp .floor-fixture:focus-visible {
+    outline: 3px solid #f59e0b;
+    outline-offset: 3px;
+    z-index: 10;
+}
+
+
+
+/* ========================================================
+   MERCHANDISE — ARCHITECTURE & PRODUCT COMPONENTS
+   Tailwind-compatible scoped styles.
+   ======================================================== */
+
+
+/* FLOOR ARCHITECTURE */
+
+#merchandiseApp .floor-architecture {
     position: absolute;
     pointer-events: none;
 }
 
-.floor-architecture--wall {
+#merchandiseApp .floor-architecture--wall {
     z-index: 1;
     border: 2px solid #475569;
     background: rgba(226, 232, 240, 0.18);
 }
 
-.floor-architecture--opening {
+#merchandiseApp .floor-architecture--opening {
     z-index: 2;
-    background: #fff;
-    border-top: 2px solid #fff;
+    background: #ffffff;
+    border-top: 2px solid #ffffff;
 }
 
-.floor-architecture--circulation {
+#merchandiseApp .floor-architecture--circulation {
     z-index: 0;
     border: 1px dashed #94a3b8;
     background: rgba(241, 245, 249, 0.45);
 }
 
-.floor-architecture--window {
+#merchandiseApp .floor-architecture--window {
     z-index: 2;
     border: 2px solid #0ea5e9;
     background: #bae6fd;
 }
 
-.product-card {
+
+/* PRODUCT CARDS */
+
+#merchandiseApp .product-card {
     display: flex;
     flex-direction: column;
+
+    min-width: 0;
+    height: 100%;
+
     border: 1px solid #e5e7eb;
     border-radius: 10px;
-    padding: 14px;
-    background: white;
+
+    background-color: #ffffff;
+
+    overflow: hidden;
+
+    transition:
+        border-color 0.15s ease,
+        box-shadow 0.15s ease;
 }
 
-.product-card img {
+#merchandiseApp .product-card:hover {
+    border-color: #cbd5e1;
+}
+
+
+/* PRODUCT IMAGES */
+
+#merchandiseApp .product-card img {
+    display: block;
+
     width: 100%;
+    max-width: 100%;
     height: 125px;
+
     object-fit: contain;
-    margin-bottom: 10px;
 }
 
-.planogram-table {
+
+/* PLANOGRAM TABLE */
+
+#merchandiseApp .planogram-table {
     width: 100%;
     border-collapse: collapse;
     font-size: 13px;
 }
 
-.planogram-table th,
-.planogram-table td {
-    border-bottom: 1px solid #e5e7eb;
+#merchandiseApp .planogram-table th,
+#merchandiseApp .planogram-table td {
     padding: 12px;
+    border-bottom: 1px solid #e5e7eb;
     text-align: left;
 }
 
-.planogram-table th {
-    background: #f9fafb;
+#merchandiseApp .planogram-table th {
+    background-color: #f9fafb;
     font-weight: 600;
 }
 
-.planogram-thumbnail {
+
+/* PLANOGRAM PRODUCT THUMBNAILS */
+
+#merchandiseApp .planogram-thumbnail {
+    display: block;
+
     width: 55px;
     height: 55px;
+
+    max-width: 100%;
+
     object-fit: contain;
 }
 
+
+/* SMALL SCREENS */
+
+@media (max-width: 640px) {
+
+    #merchandiseApp .planogram-table th,
+    #merchandiseApp .planogram-table td {
+        padding: 8px;
+        font-size: 12px;
+    }
+
+    #merchandiseApp .planogram-thumbnail {
+        width: 44px;
+        height: 44px;
+    }
+
+}
+
+
+/* ========================================================
+   MERCHANDISE — RESPONSIVE FLOOR PLAN
+   ======================================================== */
+
+#merchandiseApp #floorCanvas {
+    position: relative;
+
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+
+    margin-inline: auto;
+
+    overflow: hidden;
+
+    touch-action: manipulation;
+    isolation: isolate;
+}
+
+/* FLOOR ROOMS */
+
+#merchandiseApp #floorCanvas .floor-room {
+    position: absolute;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 0;
+    min-height: 0;
+
+    padding: 2px;
+
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    text-align: center;
+
+    font-size: clamp(7px, 1vw, 12px);
+}
+
+/* FLOOR FIXTURES */
+
+#merchandiseApp #floorCanvas .floor-fixture {
+    position: absolute;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 0;
+    min-height: 0;
+
+    padding: 2px;
+
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    text-align: center;
+
+    font-size: clamp(7px, 0.9vw, 11px);
+    line-height: 1.2;
+}
+
+/* Fixture label readability */
+
+#floorCanvas .floor-fixture__label {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: center;
+    line-height: 1.3;
+    pointer-events: none;
+}
+
+/* ARCHITECTURAL FEATURES */
+
+#merchandiseApp #floorCanvas .floor-architecture {
+    position: absolute;
+    pointer-events: none;
+}
+
+/* MOBILE FLOOR PLAN */
+
+@media (max-width: 640px) {
+
+    #merchandiseApp #floorCanvas .floor-fixture,
+    #merchandiseApp #floorCanvas .floor-room {
+        font-size: 7px;
+        padding: 1px;
+    }
+
+}
+
+/* ========================================================
+   MERCHANDISE — PRINT
+   ======================================================== */
+
 @media print {
-    aside,
-    button,
-    input,
-    select {
+
+    #merchandiseApp aside,
+    #merchandiseApp button,
+    #merchandiseApp input,
+    #merchandiseApp select {
         display: none !important;
     }
+
 }

@@ -4,16 +4,13 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.paginator import Paginator
+from django.core.exceptions import ValidationError
 from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 
-from apps.dashboard.planogram.fixture_service import (
-    serialize_fixture,
-    serialize_fixture_geometry,
-)
 from apps.dashboard.planogram.planogram_service import (
     add_product_to_fixture,
 )
@@ -61,6 +58,9 @@ from .out_of_stock_orders import (
     delete_out_of_stock_order,
     get_out_of_stock_orders,
 )
+from apps.dashboard.services.architectural_floor_plan_service import (
+    get_architectural_floor_plan,
+)
 from .planogram.floor_generator import initialize_building
 from .planogram.product_service import (
     get_products,
@@ -84,6 +84,14 @@ from .visualizations import (
 )
 
 from .planogram.floor_illustrations import build_illustration
+
+from apps.dashboard.planogram.fixture_service import (
+    create_fixture,
+    delete_fixture,
+    clear_floor_fixtures,
+    serialize_fixture,
+    serialize_fixture_geometry,
+)
 
 # ==========================================================
 # CONSTANTS
@@ -1421,12 +1429,6 @@ def logistics(request):
         context,
     )
 
-
-# ==========================================================
-# MERCHANDISE FLOOR PLAN
-# ==========================================================
-
-
 # ==========================================================
 # MERCHANDISE FLOOR PLAN
 # ==========================================================
@@ -1465,45 +1467,27 @@ def merchandise(request):
     )
 
 
+
 def merchandise_floor_data(request, floor_id):
+
     floor = get_object_or_404(
         Floor.objects.select_related("building"),
         id=floor_id,
     )
 
-    rooms = [
-        {
-            "id": room.id,
-            "name": room.name,
-            "type": room.room_type,
-            "x": float(room.x),
-            "y": float(room.y),
-            "width": float(room.width),
-            "height": float(room.height),
-            "color": room.color,
-        }
-        for room in floor.rooms.all()
-    ]
-
-    # After `floor` and its rooms have been loaded:
-    architectural = build_illustration(floor, rooms)
-
-    fixtures = [serialize_fixture_geometry(fixture) for fixture in floor.fixtures.all()]
-
-    return JsonResponse(
-        {
-            "floor": {
-                "id": floor.id,
-                "name": floor.name,
-                "number": floor.number,
-                "width": float(floor.width),
-                "height": float(floor.height),
-            },
-            "rooms": rooms,
-            "fixtures": fixtures,
-            "architectural": architectural,
-        }
+    floor_plan = get_architectural_floor_plan(
+        building_id=floor.building_id,
+        floor_number=floor.number,
     )
+
+    return JsonResponse({
+        "floor": floor_plan["floor"],
+        "rooms": floor_plan["rooms"],
+        "fixtures": floor_plan["fixtures"],
+        "architectural": floor_plan["illustration"],
+    })
+
+
 
 
 @require_GET
@@ -1518,13 +1502,25 @@ def merchandise_products(request):
                 {
                     "id": product.external_id,
                     "title": product.title,
+
+                    # Product identification
+                    "sku": product.sku or "",
+                    "barcode": product.barcode or "",
+
+                    # Product information
                     "category": product.category,
                     "brand": product.brand,
+
+                    # Pricing
                     "price": str(product.price),
+
+                    # Physical dimensions
                     "weight": float(product.weight),
                     "width": float(product.width),
                     "height": float(product.height),
                     "depth": float(product.depth),
+
+                    # Inventory and images
                     "thumbnail": product.thumbnail,
                     "stock": product.stock,
                 }
@@ -1534,6 +1530,15 @@ def merchandise_products(request):
     )
 
 
+def fixture_error_response(error):
+    return JsonResponse(
+        {
+            "success": False,
+            "error": str(error),
+        },
+        status=400,
+    )
+
 @require_POST
 def merchandise_add_fixture(request, floor_id):
     floor = get_object_or_404(Floor, id=floor_id)
@@ -1541,27 +1546,16 @@ def merchandise_add_fixture(request, floor_id):
     try:
         data = json.loads(request.body or "{}")
 
-        fixture_data = validate_fixture_data(data)
+        if not isinstance(data, dict):
+            raise ValueError("Invalid fixture data.")
 
-        validate_fixture_position(
-            floor,
-            fixture_data["x"],
-            fixture_data["y"],
-            fixture_data["width"],
-            fixture_data["depth"],
-        )
+        # Preserve compatibility with the frontend.
+        if "type" in data and "fixture_type" not in data:
+            data["fixture_type"] = data.pop("type")
 
-        validate_fixture_overlap(
-            floor,
-            fixture_data["x"],
-            fixture_data["y"],
-            fixture_data["width"],
-            fixture_data["depth"],
-        )
-
-        fixture = Fixture.objects.create(
+        fixture = create_fixture(
             floor=floor,
-            **fixture_data,
+            data=data,
         )
 
         return JsonResponse(
@@ -1572,42 +1566,57 @@ def merchandise_add_fixture(request, floor_id):
             status=201,
         )
 
-    except (ValueError, TypeError, KeyError) as error:
-        return JsonResponse(
-            {
-                "success": False,
-                "error": str(error),
-            },
-            status=400,
-        )
-
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        ValidationError,
+    ) as error:
+        return fixture_error_response(error)
 
 @require_POST
 def merchandise_delete_fixture(request, fixture_id):
     fixture = get_object_or_404(Fixture, id=fixture_id)
 
-    fixture.delete()
+    try:
+        deleted = delete_fixture(fixture)
 
-    return JsonResponse(
-        {
-            "success": True,
-            "message": "Fixture and its planogram removed.",
-        }
-    )
+        if not deleted:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "error": "Fixture could not be deleted.",
+                },
+                status=404,
+            )
 
+        return JsonResponse(
+            {
+                "success": True,
+                "message": "Fixture and its planogram removed.",
+            }
+        )
+
+    except ValidationError as error:
+        return fixture_error_response(error)
 
 @require_POST
 def merchandise_clear_floor(request, floor_id):
     floor = get_object_or_404(Floor, id=floor_id)
 
-    floor.fixtures.all().delete()
+    try:
+        count = clear_floor_fixtures(floor)
 
-    return JsonResponse(
-        {
-            "success": True,
-            "message": "All fixtures on this floor have been removed.",
-        }
-    )
+        return JsonResponse(
+            {
+                "success": True,
+                "message": "All fixtures on this floor have been removed.",
+                "deleted_count": count,
+            }
+        )
+
+    except ValidationError as error:
+        return fixture_error_response(error)
 
 
 @require_POST
@@ -1626,19 +1635,21 @@ def merchandise_add_planogram_item(request, fixture_id):
             raise ValueError("Invalid request data.")
 
         external_id = int(data.get("product_id"))
-
         quantity = int(data.get("quantity", 1))
-
         facings = int(data.get("facings", 1))
 
         if external_id < 1:
             raise ValueError("Invalid product ID.")
 
         if quantity < 1 or quantity > 10000:
-            raise ValueError("Quantity must be between 1 and 10000.")
+            raise ValueError(
+                "Quantity must be between 1 and 10000."
+            )
 
         if facings < 1 or facings > quantity:
-            raise ValueError("Facings must be between 1 and the product quantity.")
+            raise ValueError(
+                "Facings must be between 1 and the product quantity."
+            )
 
         item = add_product_to_fixture(
             fixture,
@@ -1677,6 +1688,7 @@ def merchandise_add_planogram_item(request, fixture_id):
             },
             status=400,
         )
+
 
 
 @require_POST

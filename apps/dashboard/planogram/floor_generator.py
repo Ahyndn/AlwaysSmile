@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, IntegerField, When
 
-from apps.dashboard.models import Building, Floor, Room
+from apps.dashboard.models import Building, Floor, Room, Fixture
 
 from . import building as building_service
 
@@ -399,22 +399,180 @@ def generate_floor_rooms(floor, update_existing=False):
     )
 
 @transaction.atomic
-def initialize_building(update_existing=False):
-    """Initialize the building and generate all seven floors."""
+def generate_floor_fixtures(floor, warehouse=False):
+    """
+    Add missing fixtures to eligible rooms.
+
+    Existing fixtures are preserved.
+    Existing fixture positions are never modified.
+    Repeated execution does not duplicate fixtures.
+    """
+
+    if not isinstance(floor, Floor):
+        raise ValidationError("A valid floor is required.")
+
+    rooms = Room.objects.select_for_update().filter(
+        floor=floor
+    ).order_by("id")
+
+    created_fixtures = []
+
+    for room in rooms:
+
+        # Only generate fixtures in appropriate rooms.
+        if room.room_type not in {"sales", "storage", "service"}:
+            continue
+
+        # Do not add another fixture to a room that already
+        # contains one. This preserves existing layouts.
+        if Fixture.objects.filter(
+            floor=floor,
+            room=room,
+        ).exists():
+            continue
+
+        room_name = room.name.lower()
+
+        if warehouse:
+
+            if any(word in room_name for word in (
+                "fashion",
+                "clothing",
+                "apparel",
+            )):
+                fixture_type = "rack"
+                fixture_name = "Warehouse Clothing Rack"
+                color = "#64748B"
+
+            else:
+                fixture_type = "shelf"
+                fixture_name = "Warehouse Storage Shelf"
+                color = "#475569"
+
+        elif room.room_type == "storage":
+
+            fixture_type = "shelf"
+            fixture_name = "Retail Storage Shelf"
+            color = "#64748B"
+
+        elif room.room_type == "service":
+
+            fixture_type = "cabinet"
+            fixture_name = "Service Counter Cabinet"
+            color = "#0F766E"
+
+        elif any(word in room_name for word in (
+            "fashion",
+            "clothing",
+            "footwear",
+        )):
+            fixture_type = "rack"
+            fixture_name = "Retail Display Rack"
+            color = "#9333EA"
+
+        elif any(word in room_name for word in (
+            "cosmetics",
+            "jewellery",
+            "electronics",
+        )):
+            fixture_type = "cabinet"
+            fixture_name = "Retail Display Cabinet"
+            color = "#2563EB"
+
+        else:
+            fixture_type = "shelf"
+            fixture_name = "Retail Merchandise Shelf"
+            color = "#2563EB"
+
+        room_width = Decimal(str(room.width))
+        room_height = Decimal(str(room.height))
+
+        fixture_width = min(
+            Decimal("1.20"),
+            room_width - Decimal("0.20"),
+        )
+
+        fixture_depth = min(
+            Decimal("0.80"),
+            room_height - Decimal("0.20"),
+        )
+
+        if fixture_width <= 0 or fixture_depth <= 0:
+            continue
+
+        # Position fixtures near the bottom-right corner.
+        # Keep the central room-label area clear.
+
+        margin = Decimal("0.50")
+
+        x = (
+            Decimal(str(room.x))
+            + room_width
+            - fixture_width
+            - margin
+        )
+
+        y = (
+            Decimal(str(room.y))
+            + room_height
+            - fixture_depth
+            - margin
+        )
+
+        x = max(Decimal(str(room.x)), x)
+        y = max(Decimal(str(room.y)), y)
+
+        fixture = Fixture.objects.create(
+            floor=floor,
+            room=room,
+            name=f"{fixture_name} - Room {room.pk}",
+            fixture_type=fixture_type,
+            x=x.quantize(CENT),
+            y=y.quantize(CENT),
+            width=fixture_width.quantize(CENT),
+            depth=fixture_depth.quantize(CENT),
+            color=color,
+        )
+
+        created_fixtures.append(fixture)
+
+    validate_existing_fixtures(floor)
+
+    return created_fixtures
+
+@transaction.atomic
+def initialize_building(
+    update_existing=False,
+    building_name=None,
+):
+    """
+    Initialize one building, its seven floors, rooms and fixtures.
+
+    Defaults to DEFAULT_BUILDING.
+
+    Pass building_name to initialize another building.
+    """
 
     validate_update_flag(update_existing)
 
+    name = building_name or DEFAULT_BUILDING["name"]
+
+    if not isinstance(name, str) or not name.strip():
+        raise ValidationError("A valid building name is required.")
+
+    is_warehouse = (
+        "merchandise centre" in name.lower()
+    )
+
     result = building_service.initialize_building(
-        name=DEFAULT_BUILDING["name"],
+        name=name.strip(),
         building_width=DEFAULT_BUILDING["width"],
         building_height=DEFAULT_BUILDING["height"],
         update_existing=update_existing,
     )
 
-    building = result["building"]
-
     building = Building.objects.select_for_update().get(
-        pk=building.pk
+        pk=result["building"].pk
     )
 
     floors = architectural_floor_order(
@@ -423,7 +581,13 @@ def initialize_building(update_existing=False):
         )
     )
 
+    if floors.count() != 7:
+        raise ValidationError(
+            f"{building.name} must have exactly seven floors."
+        )
+
     for floor in floors:
+
         floor_data = FLOOR_BY_NUMBER.get(floor.number)
 
         if floor_data is None:
@@ -443,10 +607,14 @@ def initialize_building(update_existing=False):
             update_existing=update_existing,
         )
 
+        generate_floor_fixtures(
+            floor,
+            warehouse=is_warehouse,
+        )
+
         validate_existing_fixtures(floor)
 
     return building
-
 
 @transaction.atomic
 def initialize_floor(

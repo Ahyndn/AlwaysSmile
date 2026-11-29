@@ -244,28 +244,24 @@ def get_or_create_planogram(fixture):
 
     return planogram
 
-
 def get_fixture_planogram(fixture):
-    """Retrieve a fixture's planogram, or return None."""
+    """Retrieve a fixture's planogram, creating one if necessary."""
 
     validate_fixture(fixture)
 
     if not Fixture.objects.filter(pk=fixture.pk).exists():
         raise ValidationError("Fixture no longer exists.")
 
-    try:
-        return (
-            Planogram.objects
-            .prefetch_related("items__product__sales_channels")
-            .get(fixture_id=fixture.pk)
-        )
-    except Planogram.DoesNotExist:
-        return None
+    planogram, created = Planogram.objects.get_or_create(
+        fixture_id=fixture.pk,
+    )
 
+    return planogram
 
 # ============================================================
 # ADD PRODUCT TO FIXTURE
 # ============================================================
+
 
 @transaction.atomic
 def add_product_to_fixture(
@@ -277,7 +273,6 @@ def add_product_to_fixture(
     """Add a product or update its existing allocation."""
 
     validate_fixture(fixture)
-    validate_product(product)
 
     quantity = validate_positive_integer(
         quantity,
@@ -295,21 +290,43 @@ def add_product_to_fixture(
 
     locked_fixture = get_locked_fixture(fixture)
 
+    # Accept either a MerchandiseProduct instance,
+    # its internal database PK, or its external ID.
+    if isinstance(product, MerchandiseProduct):
+        product_id = product.pk
+
+        if product_id is None:
+            raise ValidationError(
+                "The product must be saved first."
+            )
+
+        product_lookup = {"pk": product_id}
+
+    else:
+        product_id = validate_positive_integer(
+            product,
+            "Product ID",
+        )
+
+        # Preserve compatibility with external product IDs.
+        product_lookup = {"external_id": product_id}
+
     try:
         locked_product = (
             MerchandiseProduct.objects
             .prefetch_related("sales_channels")
-            .get(pk=product.pk)
+            .get(**product_lookup)
         )
+
     except MerchandiseProduct.DoesNotExist:
         raise ValidationError(
-            "Merchandise product no longer exists."
+            "Merchandise product not found."
         )
 
     if not locked_product.is_available_in_store:
         raise ValidationError(
-            "Products unavailable for in-store sales cannot "
-            "be added to physical store fixtures."
+            "Products unavailable for in-store sales "
+            "cannot be added to physical store fixtures."
         )
 
     planogram = get_or_create_planogram(locked_fixture)
@@ -355,7 +372,6 @@ def add_product_to_fixture(
         facings=facings,
         position=next_position,
     )
-
 
 # ============================================================
 # UPDATE PLANOGRAM ITEM
@@ -599,7 +615,6 @@ def reorder_planogram_items(planogram, item_ids):
         .order_by("position", "id")
     )
 
-
 # ============================================================
 # SERIALIZE PLANOGRAM ITEM
 # ============================================================
@@ -622,24 +637,39 @@ def serialize_planogram_item(item):
         "id": item.pk,
         "planogram_id": item.planogram_id,
 
+        # Product identification
         "product_id": product.pk,
         "external_id": product.external_id,
         "title": product.title,
+        "sku": product.sku or "",
+        "barcode": product.barcode or "",
+
+        # Product information
         "category": product.category,
         "brand": product.brand,
 
+        # Pricing
         "price": str(product.price),
-        "thumbnail": product.thumbnail or None,
-        "stock": product.stock,
-
-        "quantity": item.quantity,
-        "facings": item.facings,
-        "position": item.position,
-
         "total_price": str(
             product.price * item.quantity
         ),
 
+        # Physical specifications
+        "weight": float(product.weight),
+        "width": float(product.width),
+        "height": float(product.height),
+        "depth": float(product.depth),
+
+        # Inventory and images
+        "thumbnail": product.thumbnail or None,
+        "stock": product.stock,
+
+        # Planogram allocation
+        "quantity": item.quantity,
+        "facings": item.facings,
+        "position": item.position,
+
+        # Sales channels
         "sales_channels": sales_channels,
 
         "is_available_online": (
@@ -651,7 +681,6 @@ def serialize_planogram_item(item):
             "in_person" in sales_channels
         ),
     }
-
 
 # ============================================================
 # SERIALIZE FIXTURE

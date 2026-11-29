@@ -91,8 +91,6 @@ def planogram_dashboard(request):
 # FIXTURE PLANOGRAM PAGE
 # ============================================================
 
-
-@login_required
 def fixture_planogram(request, fixture_id):
     """
     Display products assigned to a selected fixture.
@@ -340,8 +338,6 @@ def update_fixture_product(request, fixture_id, item_id):
 # FIXTURE PLANOGRAM JSON DATA
 # ============================================================
 
-
-@login_required
 def fixture_planogram_data(request, fixture_id):
     """
     Return fixture planogram information as JSON.

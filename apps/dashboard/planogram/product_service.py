@@ -94,9 +94,20 @@ def normalize_text(value, max_length, default=""):
     return value.strip()[:max_length]
 
 
+
 def normalize_product(item):
     """
     Convert a DummyJSON product into local model fields.
+
+    Extracts:
+        - Product ID
+        - SKU
+        - Barcode
+        - Product information
+        - Pricing
+        - Weight and dimensions
+        - Inventory
+        - Thumbnail
 
     Invalid external product IDs are rejected.
     """
@@ -114,36 +125,59 @@ def normalize_product(item):
     if not isinstance(dimensions, dict):
         dimensions = {}
 
+    metadata = item.get("meta")
+
+    if not isinstance(metadata, dict):
+        metadata = {}
+
+    # Product identification
+    sku = normalize_text(
+        item.get("sku"),
+        100,
+    )
+
+    barcode = normalize_text(
+        metadata.get("barcode"),
+        100,
+    )
+
     thumbnail = normalize_text(
         item.get("thumbnail"),
         500,
     )
 
     return {
-        "external_id": external_id,
-        "title": normalize_text(
-            item.get("title"),
-            MAX_PRODUCT_TITLE_LENGTH,
-            "Unknown Product",
-        )
-        or "Unknown Product",
-        "category": normalize_text(
-            item.get("category"),
-            MAX_CATEGORY_LENGTH,
-        ),
-        "brand": normalize_text(
-            item.get("brand"),
-            MAX_BRAND_LENGTH,
-        ),
-        "price": decimal_value(item.get("price")),
-        "weight": decimal_value(item.get("weight")),
-        "width": decimal_value(dimensions.get("width")),
-        "height": decimal_value(dimensions.get("height")),
-        "depth": decimal_value(dimensions.get("depth")),
-        "thumbnail": thumbnail,
-        "stock": integer_value(item.get("stock")),
-    }
+    "external_id": external_id,
 
+    # Product identification
+    "sku": sku or None,
+    "barcode": barcode or None,
+
+    # Product information
+    "title": normalize_text(
+        item.get("title"),
+        MAX_PRODUCT_TITLE_LENGTH,
+        "Unknown Product",
+    ) or "Unknown Product",
+
+    "category": normalize_text(
+        item.get("category"),
+        MAX_CATEGORY_LENGTH,
+    ),
+
+    "brand": normalize_text(
+        item.get("brand"),
+        MAX_BRAND_LENGTH,
+    ),
+
+    "price": decimal_value(item.get("price")),
+    "weight": decimal_value(item.get("weight")),
+    "width": decimal_value(dimensions.get("width")),
+    "height": decimal_value(dimensions.get("height")),
+    "depth": decimal_value(dimensions.get("depth")),
+    "thumbnail": thumbnail,
+    "stock": integer_value(item.get("stock")),
+}
 
 # ============================================================
 # FETCH EXTERNAL PRODUCTS
@@ -238,7 +272,6 @@ def synchronize_products():
 # PRODUCT SEARCH
 # ============================================================
 
-
 def get_products(search=""):
     """
     Search the local merchandise catalogue.
@@ -247,6 +280,8 @@ def get_products(search=""):
         - Product title
         - Category
         - Brand
+        - SKU
+        - Barcode
         - External product ID
     """
 
@@ -263,6 +298,8 @@ def get_products(search=""):
             Q(title__icontains=search)
             | Q(category__icontains=search)
             | Q(brand__icontains=search)
+            | Q(sku__icontains=search)
+            | Q(barcode__icontains=search)
         )
 
         if search.isdigit():
@@ -271,7 +308,6 @@ def get_products(search=""):
         products = products.filter(search_filter)
 
     return products.order_by("title", "id")
-
 
 # ============================================================
 # PRODUCT RETRIEVAL

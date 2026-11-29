@@ -1,312 +1,480 @@
+
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Merchandise | AlwaysSmile{% endblock %}
-{% block extra_css %}
-  <link rel="stylesheet" href="{% static 'css/merchandise.css' %}">
+
+{% block title %}
+Merchandise | AlwaysSmile
 {% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/merchandise.css' %}">
+{% endblock %}
+
 {% block content %}
-  <div class="space-y-6">
+<div class="space-y-6" id="merchandiseApp">
+
     <!-- PAGE HEADER -->
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <p class="text-sm text-gray-500">Building Management</p>
-        <h1 class="text-2xl font-bold text-gray-900">Merchandise Planogram</h1>
-        <p class="mt-1 text-sm text-gray-500">Manage building layouts, retail fixtures and merchandise displays.</p>
-      </div>
-      <div class="rounded-lg border border-gray-200 bg-white px-4 py-3">
-        <p class="text-xs text-gray-500">Available Products</p>
-        <p class="text-xl font-bold text-blue-700">{{ product_count }}</p>
-      </div>
-    </div>
+    <section class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+            <p class="text-sm text-gray-500">Building Management</p>
+            <h1 class="text-2xl font-bold text-gray-900">
+                Merchandise Planogram
+            </h1>
+            <p class="mt-1 text-sm text-gray-500">
+                Manage merchandise pricing, sales channels, building layouts and product displays.
+            </p>
+        </div>
+
+        <div class="rounded-xl border border-gray-200 bg-white px-5 py-3">
+            <p class="text-xs text-gray-500">Available Products</p>
+            <p class="text-2xl font-bold text-blue-700">
+                {{ product_count }}
+            </p>
+        </div>
+    </section>
+
     {% if product_error %}
-      <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{{ product_error }}</div>
+    <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        {{ product_error }}
+    </div>
     {% endif %}
+
     <!-- BUILDING INFORMATION -->
     <section class="grid gap-4 sm:grid-cols-3">
-      <div class="rounded-xl border border-gray-200 bg-white p-5">
-        <p class="text-sm text-gray-500">Building</p>
-        <h2 class="mt-2 font-semibold">{{ building.name }}</h2>
-      </div>
-      <div class="rounded-xl border border-gray-200 bg-white p-5">
-        <p class="text-sm text-gray-500">Building Dimensions</p>
-        <h2 class="mt-2 font-semibold">{{ building.width }} m × {{ building.height }} m</h2>
-      </div>
-      <div class="rounded-xl border border-gray-200 bg-white p-5">
-        <p class="text-sm text-gray-500">Floors</p>
-        <h2 class="mt-2 font-semibold">{{ floors.count }} Floors</h2>
-      </div>
+
+        <div class="rounded-xl border border-gray-200 bg-white p-5">
+            <p class="text-sm text-gray-500">Building</p>
+            <h2 class="mt-2 font-semibold text-gray-900">
+                {{ building.name }}
+            </h2>
+        </div>
+
+        <div class="rounded-xl border border-gray-200 bg-white p-5">
+            <p class="text-sm text-gray-500">Building Dimensions</p>
+            <h2 class="mt-2 font-semibold text-gray-900">
+                {{ building.width }} m × {{ building.height }} m
+            </h2>
+        </div>
+
+        <div class="rounded-xl border border-gray-200 bg-white p-5">
+            <p class="text-sm text-gray-500">Floors</p>
+            <h2 class="mt-2 font-semibold text-gray-900">
+                {{ floors.count }} Floors
+            </h2>
+        </div>
+
     </section>
-    <!-- FLOOR CONTROLS -->
+
+    <!-- BUILDING FLOOR PLAN -->
     <section class="rounded-xl border border-gray-200 bg-white p-5">
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 class="font-semibold text-gray-900">Building Floor Plan</h2>
-          <p class="mt-1 text-sm text-gray-500">Select a floor to inspect its layout and fixtures.</p>
+
+        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+
+            <div class="min-w-0">
+                <h2 class="text-lg font-bold text-gray-900">
+                    Building Floor Plan
+                </h2>
+                <p class="mt-1 text-sm text-gray-500">
+                    Select a floor to inspect its layout and fixtures.
+                </p>
+            </div>
+
+            <div class="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+
+                <select
+                    id="floorSelector"
+                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm sm:w-auto"
+                    aria-label="Select building floor">
+
+                    {% for floor in floors %}
+                    <option value="{{ floor.id }}">
+                        {{ floor.name }}
+                    </option>
+                    {% endfor %}
+
+                </select>
+
+                <button
+                    type="button"
+                    id="exportFloor"
+                    class="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">
+
+                    Export Drawing
+
+                </button>
+
+                <button
+                    type="button"
+                    id="clearFloor"
+                    class="w-full rounded-lg bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">
+
+                    Clear Fixtures
+
+                </button>
+
+            </div>
+
         </div>
-        <div class="flex flex-wrap gap-2">
-          <select id="floorSelector"
-                  class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
-            {% for floor in floors %}
-              <option value="{{ floor.id }}">{{ floor.name }}</option>
-            {% endfor %}
-          </select>
-          <button id="exportFloor"
-                  class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-50">
-            Export Drawing
-          </button>
-          <button id="clearFloor"
-                  class="rounded-lg bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100">
-            Clear Fixtures
-          </button>
+
+        <div class="mt-6 overflow-x-auto">
+            <div
+                id="floorCanvas"
+                class="relative mx-auto border-2 border-gray-700 bg-white"
+                style="width:100%;min-width:0;aspect-ratio:4/3">
+
+                <div class="absolute inset-0 flex items-center justify-center text-gray-400">
+                    Loading floor plan...
+                </div>
+
+            </div>
         </div>
-      </div>
-      <div class="mt-6 overflow-x-auto">
-        <div id="floorCanvas"
-             class="relative mx-auto border-2 border-gray-700 bg-white"
-             style="width: 100%;
-                    min-width: 650px;
-                    aspect-ratio: 4 / 3">
-          <div class="absolute inset-0 flex items-center justify-center text-gray-400">Loading floor plan...</div>
+
+        <p class="mt-2 text-xs text-gray-500">
+            Illustrative floor plan only. Architectural details are schematic
+            and are not verified construction drawings.
+        </p>
+
+        <!-- FLOOR LEGEND -->
+        <div class="mt-5 border-t border-gray-100 pt-4">
+
+            <h3 class="mb-3 text-sm font-semibold text-gray-700">
+                Floor Plan Legend
+            </h3>
+
+            <div class="grid grid-cols-2 gap-x-3 gap-y-3 text-xs text-gray-600 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#DBEAFE"></span>Sales</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#FDE68A"></span>Storage</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#FCE7F3"></span>Fitting</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#EDE9FE"></span>Management</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#D1FAE5"></span>Staff Mess</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#CCFBF1"></span>Staff Lounge</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#F3F4F6"></span>Corridor</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#BFDBFE"></span>Entrance</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#E5E7EB"></span>Service</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#2563EB"></span>Fixture</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:rgba(226,232,240,.18);border:2px solid #475569"></span>Wall</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#fff;border:1px solid #94a3b8"></span>Opening</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:rgba(241,245,249,.45);border:1px dashed #94a3b8"></span>Circulation</span>
+                <span class="flex items-center gap-2"><span class="legend-dot shrink-0" style="background:#bae6fd;border:2px solid #0ea5e9"></span>Window</span>
+
+            </div>
         </div>
-      </div>
-      <p class="mt-2 text-xs text-gray-600">
-        Illustrative floor plan only. Layouts and architectural details are AI-generated
-        schematics and are not verified construction drawings.
-      </p>
-      <!-- LEGEND -->
-      <div class="mt-5 flex flex-wrap gap-4 border-t border-gray-100 pt-4 text-xs text-gray-600">
-        <span><span class="legend-dot" style="background:#DBEAFE"></span> Sales</span>
-        <span><span class="legend-dot" style="background:#FDE68A"></span> Storage</span>
-        <span><span class="legend-dot" style="background:#FCE7F3"></span> Fitting</span>
-        <span><span class="legend-dot" style="background:#EDE9FE"></span> Management</span>
-        <span><span class="legend-dot" style="background:#D1FAE5"></span> Staff Mess</span>
-        <span><span class="legend-dot" style="background:#CCFBF1"></span> Staff Lounge</span>
-        <span><span class="legend-dot" style="background:#F3F4F6"></span> Corridor</span>
-        <span><span class="legend-dot" style="background:#BFDBFE"></span> Entrance</span>
-        <span><span class="legend-dot" style="background:#E5E7EB"></span> Service</span>
-        <span><span class="legend-dot" style="background:#2563EB"></span> Fixture</span>
-        <span><span class="legend-dot" style="background:rgba(226,232,240,.18);border:2px solid #475569"></span> Wall</span>
-        <span><span class="legend-dot" style="background:#fff;border:1px solid #94a3b8"></span> Opening</span>
-        <span><span class="legend-dot" style="background:rgba(241,245,249,.45);border:1px dashed #94a3b8"></span> Circulation</span>
-        <span><span class="legend-dot" style="background:#bae6fd;border:2px solid #0ea5e9"></span> Window</span>
-      </div>
+
     </section>
+
     <!-- FIXTURE MANAGEMENT -->
-    <section class="grid gap-6 lg:grid-cols-3">
-      <div class="rounded-xl border border-gray-200 bg-white p-5 lg:col-span-1">
-        <h2 class="font-semibold">Add a Fixture</h2>
-        <p class="mt-1 text-sm text-gray-500">Add a display unit to the selected floor.</p>
-        <form id="fixtureForm" class="mt-4 space-y-3">
-          <input id="fixtureName"
-                 type="text"
-                 maxlength="100"
-                 placeholder="Fixture name"
-                 value="New Fixture"
-                 required
-                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-          <select id="fixtureType"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-            <option value="shelf">Retail Shelf</option>
-            <option value="rack">Clothing Rack</option>
-            <option value="table">Display Table</option>
-            <option value="cabinet">Display Cabinet</option>
-            <option value="island">Promotional Island</option>
-          </select>
-          <div class="grid grid-cols-2 gap-3">
-            <label class="text-sm">
-              X coordinate (m)
-              <input id="fixtureX"
-                     type="number"
-                     min="0"
-                     step="0.1"
-                     value="10"
-                     required
-                     class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
-            </label>
-            <label class="text-sm">
-              Y coordinate (m)
-              <input id="fixtureY"
-                     type="number"
-                     min="0"
-                     step="0.1"
-                     value="10"
-                     required
-                     class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
-            </label>
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <label class="text-sm">
-              Width (m)
-              <input id="fixtureWidth"
-                     type="number"
-                     min="0.1"
-                     step="0.1"
-                     value="1.2"
-                     class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
-            </label>
-            <label class="text-sm">
-              Depth (m)
-              <input id="fixtureDepth"
-                     type="number"
-                     min="0.1"
-                     step="0.1"
-                     value="0.8"
-                     class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
-            </label>
-          </div>
-          <button type="submit"
-                  class="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700">
-            Add Fixture
-          </button>
-        </form>
-        <div id="fixtureMessage" class="mt-3 text-sm" aria-live="polite"></div>
-      </div>
-      <!-- SELECTED FIXTURE -->
-      <div class="rounded-xl border border-gray-200 bg-white p-5 lg:col-span-2">
-        <h2 class="font-semibold">Selected Fixture</h2>
-        <div id="fixtureDetails" class="mt-4 text-sm text-gray-500">
-          Select a fixture on the floor plan to inspect its contents.
+    <section class="grid gap-5 lg:grid-cols-2">
+
+        <!-- ADD FIXTURE -->
+        <div class="rounded-xl border border-gray-200 bg-white p-5">
+
+            <h2 class="font-bold text-gray-900">
+                Add Retail Fixture
+            </h2>
+
+            <p class="mt-1 text-sm text-gray-500">
+                Add a fixture to the selected building floor.
+            </p>
+
+            <form id="fixtureForm" class="mt-5 space-y-4">
+
+                <div>
+                    <label for="fixtureName" class="mb-1 block text-sm font-medium text-gray-700">
+                        Fixture Name
+                    </label>
+                    <input
+                        id="fixtureName"
+                        type="text"
+                        required
+                        maxlength="120"
+                        placeholder="e.g. Main Display Shelf"
+                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                </div>
+
+                <div>
+                    <label for="fixtureType" class="mb-1 block text-sm font-medium text-gray-700">
+                        Fixture Type
+                    </label>
+                    <select
+                        id="fixtureType"
+                        required
+                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                        <option value="retail_shelf">Retail Shelf</option>
+                        <option value="clothing_rack">Clothing Rack</option>
+                        <option value="display_table">Display Table</option>
+                        <option value="display_cabinet">Display Cabinet</option>
+                        <option value="promotional_island">Promotional Island</option>
+                    </select>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+
+                    <div>
+                        <label for="fixtureX" class="mb-1 block text-sm font-medium text-gray-700">
+                            X Position (m)
+                        </label>
+                        <input
+                            id="fixtureX"
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            required
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    </div>
+
+                    <div>
+                        <label for="fixtureY" class="mb-1 block text-sm font-medium text-gray-700">
+                            Y Position (m)
+                        </label>
+                        <input
+                            id="fixtureY"
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            required
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    </div>
+
+                    <div>
+                        <label for="fixtureWidth" class="mb-1 block text-sm font-medium text-gray-700">
+                            Width (m)
+                        </label>
+                        <input
+                            id="fixtureWidth"
+                            type="number"
+                            min="0.1"
+                            step="0.1"
+                            required
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    </div>
+
+                    <div>
+                        <label for="fixtureDepth" class="mb-1 block text-sm font-medium text-gray-700">
+                            Depth (m)
+                        </label>
+                        <input
+                            id="fixtureDepth"
+                            type="number"
+                            min="0.1"
+                            step="0.1"
+                            required
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    </div>
+
+                </div>
+
+                <button
+                    type="submit"
+                    class="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700">
+                    Add Fixture
+                </button>
+
+                <p id="fixtureMessage" class="text-sm" role="status" aria-live="polite"></p>
+
+            </form>
         </div>
-      </div>
-    </section>
-    <!-- PLANOGRAM -->
-    <section class="rounded-xl border border-gray-200 bg-white p-5">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="font-semibold">Fixture Planogram</h2>
-          <p class="mt-1 text-sm text-gray-500">Products assigned to the selected fixture.</p>
+
+        <!-- SELECTED FIXTURE DETAILS -->
+        <div class="rounded-xl border border-gray-200 bg-white p-5">
+
+            <h2 class="font-bold text-gray-900">
+                Selected Fixture
+            </h2>
+
+            <p class="mt-1 text-sm text-gray-500">
+                Fixture details and assigned merchandise.
+            </p>
+
+            <div id="fixtureDetails" class="mt-5">
+                <p class="text-sm text-gray-500">
+                    Select a fixture on the floor plan to view its details.
+                </p>
+            </div>
+
+            <div class="mt-5 border-t border-gray-100 pt-4">
+
+                <h3 class="font-semibold text-gray-900">
+                    Fixture Planogram
+                </h3>
+
+                <div id="planogramContainer" class="mt-3">
+                    <p class="text-sm text-gray-500">
+                        Select a fixture to view its planogram.
+                    </p>
+                </div>
+
+            </div>
+
         </div>
-      </div>
-      <div id="planogramContainer" class="mt-5 overflow-x-auto">
-        <p class="text-sm text-gray-500">Select a fixture to view its planogram.</p>
-      </div>
+
     </section>
-    <!-- PRODUCT CATALOGUE -->
+
+    <!-- PRICE AND PLANOGRAM SUMMARY -->
+    <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 p-5">
+
+            <div>
+                <h2 class="text-lg font-bold text-gray-900">
+                    Price and Planogram Summary
+                </h2>
+                <p class="mt-1 text-sm text-gray-500">
+                    Review and manage saved product planning selections.
+                </p>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+
+                <button
+                    type="button"
+                    id="saveAllSummary"
+                    class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                    Save All
+                </button>
+
+                <button
+                    type="button"
+                    id="clearAllSummary"
+                    class="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100">
+                    Clear All
+                </button>
+
+            </div>
+
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+
+            <p class="text-sm text-gray-500">
+                Saved merchandise selections
+            </p>
+
+            <span id="summaryCount"
+                class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                0 Products
+            </span>
+
+        </div>
+
+        <div class="overflow-x-auto">
+
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+
+                <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
+
+                    <tr>
+                        <th class="whitespace-nowrap px-4 py-3">Category</th>
+                        <th class="whitespace-nowrap px-4 py-3">Product</th>
+                        <th class="whitespace-nowrap px-4 py-3">Original Price</th>
+                        <th class="whitespace-nowrap px-4 py-3">Discounted Price</th>
+                        <th class="whitespace-nowrap px-4 py-3">Total Discount</th>
+                        <th class="whitespace-nowrap px-4 py-3">Stock</th>
+                        <th class="whitespace-nowrap px-4 py-3">Rating</th>
+                        <th class="whitespace-nowrap px-4 py-3">Sales Channel</th>
+                        <th class="whitespace-nowrap px-4 py-3">Floor</th>
+                        <th class="whitespace-nowrap px-4 py-3">Fixture Type</th>
+                        <th class="whitespace-nowrap px-4 py-3">Quantity</th>
+                        <th class="whitespace-nowrap px-4 py-3">Actions</th>
+                    </tr>
+
+                </thead>
+
+                <tbody id="summaryTableBody" class="divide-y divide-gray-100">
+
+                    <tr>
+                        <td colspan="12" class="px-4 py-10 text-center text-gray-500">
+                            No saved merchandise selections yet.
+                        </td>
+                    </tr>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <div id="summaryMessage"
+            class="px-5 py-3 text-sm text-gray-500"
+            role="status"
+            aria-live="polite">
+        </div>
+
+    </section>
+
+    <!-- MERCHANDISE PLANNER -->
     <section class="rounded-xl border border-gray-200 bg-white p-5">
 
         <div class="flex flex-wrap items-center justify-between gap-3">
+
             <div>
-                <h2 class="text-lg font-semibold text-gray-900">
-                    Merchandise Catalogue
+                <h2 class="text-lg font-bold text-gray-900">
+                    Merchandise Price and Planogram Planner
                 </h2>
 
                 <p class="mt-1 text-sm text-gray-500">
-                    Search products and assign merchandise to fixtures.
+                    Search products, manage pricing and assign merchandise to retail fixtures.
                 </p>
             </div>
 
             <span class="rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-700">
                 {{ product_count }} Products
             </span>
+
         </div>
 
-        <input
-            id="productSearch"
-            type="search"
-            placeholder="Search merchandise..."
-            class="mt-5 w-full rounded-lg border border-gray-300 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-        >
-
-        <!-- CATEGORY TABS -->
-        <div
-            id="productCategories"
-            class="mt-4 flex flex-wrap gap-2"
-            role="group"
-            aria-label="Product categories">
-        </div>
-
-        <!-- PRODUCT CARDS -->
-        <div
-            id="productResults"
-            class="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            <p class="text-sm text-gray-500">
-                Loading products...
-            </p>
-        </div>
-
-    </section>
-
-        <!-- SEARCH -->
-        <div class="relative mt-5">
-            <svg class="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor">
-                <circle cx="11" cy="11" r="8"/>
-                <path d="m21 21-4.35-4.35"/>
-            </svg>
+        <!-- SINGLE SEARCH BAR -->
+        <div class="mt-4 w-full">
 
             <input
                 id="productSearch"
                 type="search"
+                autocomplete="off"
                 placeholder="Search products by name, brand or category..."
-                class="w-full rounded-lg border border-gray-200 bg-white py-3 pl-10 pr-4 text-sm outline-none transition placeholder:text-gray-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            >
-            <!-- PRODUCT CATEGORY TABS -->
-            <div id="productCategories"
-                class="mt-4 flex flex-wrap gap-2">
-            </div>
+                aria-label="Search merchandise"
+                class="block w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100">
+
         </div>
 
-        <!-- DYNAMIC CATEGORY TABS -->
-        <div class="mt-6 border-b border-gray-200">
-            <div id="productCategoryTabs"
-                class="flex gap-6 overflow-x-auto"
-                role="tablist"
-                aria-label="Product categories">
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected="true"
-                  data-card-tab="price"
-                  class="border-b-2 border-blue-600 pb-2 text-sm font-semibold text-blue-600">
-                  Price Planner
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected="false"
-                  data-card-tab="planogram"
-                  class="border-b-2 border-transparent pb-2 text-sm font-medium text-gray-500">
-                  Planogram
-              </button>
-
-            </div>
+        <!-- CATEGORY FILTERS -->
+        <div
+            id="productCategories"
+            class="mt-4 flex w-full max-w-full flex-nowrap gap-2 overflow-x-auto overflow-y-hidden pb-3"
+            role="group"
+            aria-label="Product categories">
         </div>
 
-        <!-- PRODUCT CARDS -->
-        <div id="productResults"
+        <!-- PRODUCT RESULTS -->
+        <div
+            id="productResults"
             class="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
 
-            <div class="col-span-full py-12 text-center">
-                <div class="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600"></div>
-                <p class="mt-3 text-sm text-gray-500">
-                    Loading merchandise...
-                </p>
+            <div class="col-span-full py-12 text-center text-sm text-gray-500">
+                Loading merchandise...
             </div>
 
         </div>
 
     </section>
-  </div>
-  <script>
-    window.MERCHANDISE_URLS = {
-        floor: "{% url 'dashboard:merchandise_floor_data' 999999 %}",
-        products: "{% url 'dashboard:merchandise_products' %}",
-        fixturePlanogram: "{% url 'dashboard:fixture_planogram_data' 999999 %}",
-        addFixture: "{% url 'dashboard:merchandise_add_fixture' 999999 %}",
-        deleteFixture: "{% url 'dashboard:merchandise_delete_fixture' 999999 %}",
-        clearFloor: "{% url 'dashboard:merchandise_clear_floor' 999999 %}",
-        addItem: "{% url 'dashboard:merchandise_add_planogram_item' 999999 %}",
-        deleteItem: "{% url 'dashboard:merchandise_delete_planogram_item' 999999 %}",
-        exportFloor: "{% url 'dashboard:merchandise_export_floor' 999999 %}"
-    };
-  </script>
-  {% endblock content %}
+
+</div>
+
+{% endblock content %}
 
 {% block extra_js %}
-    <script src="{% static 'js/merchandise.js' %}?v=9"></script>
+<script>
+window.MERCHANDISE_URLS = {
+    floor: "{% url 'dashboard:merchandise_floor_data' 999999 %}",
+    products: "{% url 'dashboard:merchandise_products' %}",
+    fixturePlanogram: "{% url 'dashboard:fixture_planogram_data' 999999 %}",
+    addFixture: "{% url 'dashboard:merchandise_add_fixture' 999999 %}",
+    deleteFixture: "{% url 'dashboard:merchandise_delete_fixture' 999999 %}",
+    clearFloor: "{% url 'dashboard:merchandise_clear_floor' 999999 %}",
+    addItem: "{% url 'dashboard:merchandise_add_planogram_item' 999999 %}",
+    deleteItem: "{% url 'dashboard:merchandise_delete_planogram_item' 999999 %}",
+    exportFloor: "{% url 'dashboard:merchandise_export_floor' 999999 %}"
+};
+</script>
+
+<script src="{% static 'js/merchandise.js' %}?v=14"></script>
 {% endblock extra_js %}
