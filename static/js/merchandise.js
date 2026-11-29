@@ -199,12 +199,22 @@
        9. API ENDPOINT HELPER
        ======================================================== */
 
-    function endpoint(template, id) {
-        return String(template).replace(
-            "999999",
-            encodeURIComponent(id)
-        );
-    }
+      function endpoint(template, ...ids) {
+          let url = String(template);
+
+          ids.forEach(id => {
+              const placeholder = url.includes("999999")
+                  ? "999999"
+                  : "888888";
+
+              url = url.replace(
+                  placeholder,
+                  encodeURIComponent(id)
+              );
+          });
+
+          return url;
+      }
 
     /* ========================================================
        10. FIXTURE MESSAGE HELPER
@@ -2258,7 +2268,6 @@ function enrichProduct(product) {
         }
     }
 
-
     /* ========================================================
        LOAD FIXTURE PLANOGRAM
        ======================================================== */
@@ -2296,6 +2305,59 @@ function enrichProduct(product) {
     }
 
 
+    async function assignProductToShelf(itemId, shelfId) {
+
+        const fixtureId = elements.floorSelector?.value;
+
+        if (!fixtureId || !itemId) {
+            console.error("Missing fixture or product ID.");
+            return;
+        }
+
+        const updateUrl = endpoint(
+            urls.updateFixtureProduct,
+            fixtureId,
+            itemId
+        );
+
+        const formData = new URLSearchParams();
+
+        formData.append(
+            "shelf_id",
+            shelfId == null ? "" : String(shelfId)
+        );
+
+        try {
+
+            const response = await fetch(updateUrl, {
+                method: "POST",
+                headers: {
+                    "X-CSRFToken": getCookie("csrftoken"),
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Content-Type":
+                        "application/x-www-form-urlencoded"
+                },
+                body: formData.toString(),
+                credentials: "same-origin"
+            });
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(
+                    result.error || "Unable to assign product."
+                );
+            }
+
+            await loadPlanogram(fixtureId);
+
+        } catch (error) {
+
+            console.error("Shelf assignment failed:", error);
+
+            alert(error.message);
+        }
+    }
 
 /* ========================================================
    RENDER FIXTURE PLANOGRAM
@@ -2467,8 +2529,6 @@ function renderPlanogram(data) {
 
 }
 
-
-
 /* ========================================================
    2D FIXTURE PLANOGRAM RENDERER
    ======================================================== */
@@ -2499,7 +2559,7 @@ function renderPlanogram2D(data) {
 
     const section = document.createElement("section");
 
-    section.dataset.planogram2d = "true";
+    section.setAttribute("data-planogram-2d", "true");
     section.className = "mb-5 space-y-3";
 
     /* ----------------------------------------------------
@@ -2557,8 +2617,196 @@ function renderPlanogram2D(data) {
     /* ----------------------------------------------------
        PRODUCT GRID
        ---------------------------------------------------- */
+    /* ----------------------------------------------------
+       INDIVIDUAL SHELF ROWS
+       ---------------------------------------------------- */
 
-    if (!items.length) {
+    const shelves = Array.isArray(data.shelves)
+        ? [...data.shelves].sort(
+            (a, b) => number(a.position) - number(b.position)
+        )
+        : [];
+
+    const shelfContainer = document.createElement("div");
+
+    shelfContainer.className = [
+        "relative z-10 flex min-h-0 flex-1",
+        "flex-col gap-2 overflow-y-auto"
+    ].join(" ");
+
+    shelves.forEach((shelfData, shelfIndex) => {
+
+        const shelfItems = Array.isArray(shelfData.items)
+            ? [...shelfData.items].sort(
+                (a, b) => number(a.position) - number(b.position)
+            )
+            : [];
+
+        const shelf = document.createElement("div");
+
+        shelf.className = [
+            "flex min-h-0 flex-1 flex-col gap-2",
+            "rounded-lg border border-gray-300",
+            "bg-white/95 p-2 shadow-sm"
+        ].join(" ");
+
+        // Shelf heading.
+        const heading = document.createElement("div");
+
+        heading.className =
+            "text-xs font-bold uppercase tracking-wide text-gray-600";
+
+        heading.textContent =
+            shelfData.name || `SHELF ${shelfIndex + 1}`;
+
+        shelf.appendChild(heading);
+
+        if (!shelfItems.length) {
+
+            const empty = document.createElement("div");
+
+            empty.className = [
+                "flex min-h-10 flex-1 items-center",
+                "justify-center rounded-md",
+                "border border-dashed border-gray-300",
+                "text-xs text-gray-400"
+            ].join(" ");
+
+            empty.textContent =
+                "Empty shelf · Available";
+
+            shelf.appendChild(empty);
+
+        } else {
+
+            const productGrid = document.createElement("div");
+
+            productGrid.className =
+                "grid grid-cols-1 gap-2 sm:grid-cols-2";
+
+            shelfItems.forEach((item, index) => {
+
+                const title =
+                    item.title ||
+                    item.product_title ||
+                    "Unnamed Product";
+
+                const facings = Math.max(
+                    0,
+                    Math.floor(number(item.facings, 1))
+                );
+
+                const quantity = Math.max(
+                    0,
+                    Math.floor(number(item.quantity, 0))
+                );
+
+                const card = document.createElement("div");
+
+                card.className = [
+                    "flex min-w-0 items-center gap-3",
+                    "rounded-lg border border-blue-300",
+                    "bg-white p-2 shadow-sm"
+                ].join(" ");
+
+                card.dataset.planogramItemId =
+                    item.id ?? "";
+
+                card.dataset.position = index;
+
+                card.dataset.shelfId =
+                    item.shelf_id ?? shelfData.id ?? "";
+
+                // Database thumbnail.
+                const thumbnail =
+                    document.createElement("img");
+
+                const imageUrl =
+                    item.thumbnail ||
+                    item.images?.[0] ||
+                    "";
+
+                thumbnail.className = [
+                    "h-14 w-14 shrink-0 rounded-lg",
+                    "border border-gray-200",
+                    "bg-white object-contain"
+                ].join(" ");
+
+                thumbnail.alt = title;
+                thumbnail.loading = "lazy";
+
+                if (
+                    typeof imageUrl === "string" &&
+                    /^https:\/\//i.test(imageUrl)
+                ) {
+                    thumbnail.src = imageUrl;
+                }
+
+                // Product information.
+                const details =
+                    document.createElement("div");
+
+                details.className =
+                    "flex min-w-0 flex-1 flex-col gap-1";
+
+                const name =
+                    document.createElement("p");
+
+                name.className =
+                    "break-words text-xs font-semibold text-gray-800";
+
+                name.textContent = title;
+
+                // Facing indicators.
+                const facingContainer =
+                    document.createElement("div");
+
+                facingContainer.className =
+                    "flex flex-wrap gap-1";
+
+                for (
+                    let i = 0;
+                    i < Math.min(facings, 8);
+                    i++
+                ) {
+
+                    const facing =
+                        document.createElement("span");
+
+                    facing.className =
+                        "h-3 w-2 rounded-sm border border-blue-500 bg-blue-200";
+
+                    facingContainer.appendChild(facing);
+                }
+
+                // Quantity and facings.
+                const summary =
+                    document.createElement("p");
+
+                summary.className =
+                    "text-xs text-gray-500";
+
+                summary.textContent =
+                    `${facings} facing${facings === 1 ? "" : "s"} · Qty ${quantity}`;
+
+                details.append(
+                    name,
+                    facingContainer,
+                    summary
+                );
+
+                card.append(thumbnail, details);
+
+                productGrid.appendChild(card);
+            });
+
+            shelf.appendChild(productGrid);
+        }
+
+        shelfContainer.appendChild(shelf);
+    });
+
+    if (!shelves.length) {
 
         const empty = document.createElement("div");
 
@@ -2566,172 +2814,132 @@ function renderPlanogram2D(data) {
             "flex flex-1 items-center justify-center text-sm text-gray-500";
 
         empty.textContent =
-            "No products assigned to this fixture.";
+            "No shelves configured for this fixture.";
 
-        canvas.appendChild(empty);
+        shelfContainer.appendChild(empty);
+    }
 
-    } else {
+    canvas.appendChild(shelfContainer);
 
-        items.sort((a, b) => {
-            return number(a.position) - number(b.position);
-        });
+    /* ----------------------------------------------------
+      UNASSIGNED PRODUCTS
+      ---------------------------------------------------- */
 
-        const grid = document.createElement("div");
+    const unassignedItems = Array.isArray(data.unassigned_items)
+        ? data.unassigned_items
+        : [];
 
-        grid.className =
-            "grid flex-1 content-start gap-2";
+    if (unassignedItems.length) {
 
-        const columns = Math.min(items.length, 4);
+        const unassignedSection = document.createElement("div");
 
-        grid.style.gridTemplateColumns =
-            `repeat(${columns}, minmax(0, 1fr))`;
+        unassignedSection.className = [
+            "mt-3 rounded-lg border border-amber-300",
+            "bg-amber-50 p-3"
+        ].join(" ");
 
-        items.forEach((item, index) => {
+        const unassignedHeading = document.createElement("p");
 
-            const product = item.product || {};
+        unassignedHeading.className =
+            "mb-2 text-xs font-bold uppercase tracking-wide text-amber-800";
 
-            const title =
-                item.title ||
-                item.product_title ||
-                product.title ||
-                "Unnamed Product";
+        unassignedHeading.textContent =
+            `Unassigned Products (${unassignedItems.length})`;
 
-            const facings = Math.max(
-                0,
-                Math.floor(number(item.facings, 1))
-            );
+        unassignedSection.appendChild(unassignedHeading);
 
-            const quantity = Math.max(
-                0,
-                Math.floor(number(item.quantity, 0))
-            );
+        unassignedItems.forEach(item => {
 
-            const card = document.createElement("div");
+            const row = document.createElement("div");
 
-            card.className = [
-                "flex min-w-0 flex-col items-center",
-                "justify-center gap-2 rounded-lg",
-                "border border-blue-300 bg-white p-2",
-                "shadow-sm"
-            ].join(" ");
+            row.className =
+                "flex items-center gap-3 rounded-lg border border-amber-200 bg-white p-2";
 
-            card.dataset.planogramItemId =
-                item.id ?? "";
-
-            card.dataset.position = index;
-
-            // Product thumbnail from DummyJSON.
             const thumbnail = document.createElement("img");
 
-            const imageUrl =
-                product.thumbnail ||
-                item.thumbnail ||
-                product.images?.[0] ||
-                item.images?.[0] ||
-                "";
+            thumbnail.className =
+                "h-12 w-12 shrink-0 rounded-lg object-contain";
+
+            thumbnail.alt = item.title || "Product";
+
+            const imageUrl = item.thumbnail || "";
 
             if (
                 typeof imageUrl === "string" &&
                 /^https:\/\//i.test(imageUrl)
             ) {
                 thumbnail.src = imageUrl;
-                thumbnail.alt = title;
                 thumbnail.loading = "lazy";
-
-                thumbnail.className =
-                    "h-20 w-20 rounded-lg border border-gray-200 bg-white object-contain";
-            } else {
-
-                thumbnail.className =
-                    "h-20 w-20 rounded-lg bg-gray-100";
-
-                thumbnail.alt = "Product image unavailable";
             }
 
-            /* Product name */
+            const details = document.createElement("div");
+
+            details.className =
+                "min-w-0 flex-1";
 
             const name = document.createElement("p");
 
             name.className =
-                "w-full break-words text-center text-xs font-semibold text-gray-800";
+                "text-xs font-semibold text-gray-800";
 
-            name.textContent = title;
+            name.textContent =
+                item.title || "Unnamed Product";
 
-            /* Facing indicators */
+            const status = document.createElement("p");
 
-            const facingContainer =
-                document.createElement("div");
+            status.className =
+                "text-xs text-amber-700";
 
-            facingContainer.className =
-                "flex flex-wrap justify-center gap-1";
+            status.textContent =
+                `Not assigned · Qty ${number(item.quantity, 0)}`;
 
-            const visibleFacings = Math.min(facings, 8);
+            details.append(name, status);
 
-            for (let i = 0; i < visibleFacings; i++) {
+            row.append(thumbnail, details);
 
-                const facing = document.createElement("span");
-
-                facing.className =
-                    "h-3 w-2 rounded-sm border border-blue-500 bg-blue-200";
-
-                facingContainer.appendChild(facing);
-            }
-
-            /* Facing count */
-
-            const facingLabel = document.createElement("p");
-
-            facingLabel.className =
-                "text-center text-xs text-gray-500";
-
-            facingLabel.textContent =
-                `${facings} facing${facings === 1 ? "" : "s"}`;
-
-            /* Quantity */
-
-            const quantityLabel =
-                document.createElement("p");
-
-            quantityLabel.className =
-                "text-center text-xs font-medium text-gray-700";
-
-            quantityLabel.textContent =
-                `Qty: ${quantity}`;
-
-            card.append(
-                thumbnail,
-                name,
-                facingLabel,
-                quantityLabel
-            );
-
-            grid.appendChild(card);
-
+            unassignedSection.appendChild(row);
         });
 
-        canvas.appendChild(grid);
     }
 
-    section.appendChild(canvas);
 
     /* ----------------------------------------------------
-       CANVAS FOOTER
+       FINAL RENDER
        ---------------------------------------------------- */
+
+    // Add shelves to fixture canvas.
+    canvas.appendChild(shelfContainer);
+
+    // Add fixture canvas to section.
+    section.appendChild(canvas);
+
+    // Add unassigned products below the canvas.
+    if (unassignedItems.length) {
+        section.appendChild(unassignedSection);
+    }
+
+    // Calculate assigned products and facings.
+    const assignedItems = shelves.flatMap(shelf => {
+        return Array.isArray(shelf.items) ? shelf.items : [];
+    });
+
+    const totalFacings = assignedItems.reduce((total, item) => {
+        return total + number(item.facings, 0);
+    }, 0);
 
     const footer = document.createElement("p");
 
-    footer.className =
-        "text-xs text-gray-500";
+    footer.className = "text-xs text-gray-500";
 
     footer.textContent =
-        `${items.length} assigned products · ` +
-        `${items.reduce((total, item) => {
-            return total + number(item.facings, 0);
-        }, 0)} total facings`;
+        `${data.total_items ?? data.items?.length ?? 0} total products · ` +
+        `${assignedItems.length} assigned · ` +
+        `${unassignedItems.length} unassigned · ` +
+        `${totalFacings} assigned facings`;
 
     section.appendChild(footer);
 
-    // Display the visual planogram above the product cards.
+    // Display the visual planogram above product cards.
     container.prepend(section);
 }
 
@@ -2840,7 +3048,6 @@ function renderPlanogram2D(data) {
 
         }
     }
-
 
 /* ========================================================
    SECTION 3E — FLOOR LOADING

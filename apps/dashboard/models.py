@@ -113,7 +113,6 @@ class Fixture(models.Model):
     def __str__(self):
         return self.name
 
-
 class SalesChannel(models.Model):
     CHANNEL_CHOICES = (
         ("online", "Online"),
@@ -129,8 +128,6 @@ class SalesChannel(models.Model):
 
     def __str__(self):
         return self.get_code_display()
-
-
 
 class MerchandiseProduct(models.Model):
     external_id = models.PositiveIntegerField(unique=True)
@@ -231,6 +228,21 @@ class Planogram(models.Model):
     def __str__(self):
         return self.name or f"Planogram - {self.fixture.name}"
 
+class FixtureShelf(models.Model):
+    fixture = models.ForeignKey(
+        Fixture, on_delete=models.CASCADE, related_name="shelves"
+    )
+    name = models.CharField(max_length=100)
+    width = models.DecimalField(max_digits=7, decimal_places=2)
+    depth = models.DecimalField(max_digits=7, decimal_places=2)
+    height = models.DecimalField(max_digits=7, decimal_places=2)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return f"{self.fixture.name} - {self.name}"
 
 class PlanogramItem(models.Model):
     planogram = models.ForeignKey(
@@ -242,6 +254,14 @@ class PlanogramItem(models.Model):
     product = models.ForeignKey(
         MerchandiseProduct,
         on_delete=models.CASCADE,
+        related_name="planogram_items",
+    )
+
+    shelf = models.ForeignKey(
+        "dashboard.FixtureShelf",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="planogram_items",
     )
 

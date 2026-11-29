@@ -186,6 +186,8 @@ url          = {https://doi.org/10.5281/zenodo.3509134}
 41. requests (Apache-2.0 license), Contributors, https://github.com/psf/requests?tab=Apache-2.0-1-ov-file
 42. Pillow (MIT-CMU License), Secret Labs AB (Copyright © 1997-2011), Fredrik Lundh and contributors (Copyright © 1995-2011), Jeffrey 'Alex' Clark and contributors (Copyright © 2010), Contributors, https://github.com/python-pillow/Pillow?tab=License-1-ov-file
 43. Awesome-Planogram-Management, Ishan Dutta (MIT License & public domain / CC0), https://github.com/ishandutta2007/Awesome-Planogram-Management
+44. ChatGPT Source Watch (MIT license, CC-BY-4.0),  Glenn 'devalias' Grant (https://www.devalias.net/) (Copyright (c) 2023), https://github.com/0xdevalias/chatgpt-source-watch
+    1. CC BY 4.0 Attribution 4.0 International Deed, cc creative commons, https://creativecommons.org/licenses/by/4.0/
 ## Project Documentation
 
 Comprehensive documentation, including installation instructions, feature descriptions, technical architecture, references, and acknowledgements, will be added before the first finalized release.
