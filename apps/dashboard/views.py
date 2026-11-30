@@ -1710,19 +1710,14 @@ def merchandise_export_floor(request, floor_id):
     try:
         result = export_floor_plan(floor)
 
-        return JsonResponse(
-            {
-                "success": True,
-                "message": "Floor-plan drawing generated.",
-                "config": result["config"],
-            }
-        )
+        return JsonResponse({
+            "success": True,
+            "message": "Floor-plan drawing generated.",
+            "config": result["config"],
+        })
 
     except (RuntimeError, OSError, ValueError) as error:
-        return JsonResponse(
-            {
-                "success": False,
-                "error": str(error),
-            },
-            status=500,
-        )
+        return JsonResponse({
+            "success": False,
+            "error": str(error),
+        }, status=500)

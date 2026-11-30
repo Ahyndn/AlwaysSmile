@@ -117,8 +117,6 @@
         },
 
         searchTimeout: null,
-
-        activeCardTabs: {}
     };
 
     /* ========================================================
@@ -652,113 +650,116 @@
         });
     }
 
-    /* ========================================================
-       11. LOAD PRODUCTS FROM DJANGO
-       ======================================================== */
+    /* =========================================================
+      CHUNK 2A — LOAD PRODUCTS FROM DJANGO
+      ========================================================= */
+
+    state.requests.products ??= 0;
 
     async function loadProducts(search = "") {
-        // console.log("LOADPRODUCTS VERSION CHECK: NEW FUNCTION RUNNING");
-
-        // console.log("Product container:", elements.productResults);
-
-        // console.log("DummyJSON promise:", state.dummyProductsPromise);
-        // const container = elements.productResults;
-
-        // if (!container) return;
-        console.log("LOADPRODUCTS VERSION A EXECUTED");
-        alert("NEW LOADPRODUCTS FUNCTION EXECUTED");
-
-        console.log("NEW LOADPRODUCTS FUNCTION EXECUTED");
 
         const container = elements.productResults;
 
-        console.log("PRODUCT CONTAINER:", container);
-
-        if (!container) {
-            console.error("PRODUCT CONTAINER NOT FOUND");
-            return;
-        }
+        if (!container) return;
 
         const requestId = ++state.requests.products;
 
-        state.search = search.trim();
+        state.search = String(search).trim();
 
         utils.loading(
             container,
-            "Loading merchandise..."
+            "Loading merchandise products..."
         );
 
         try {
 
-            // Load all products from DummyJSON.
-            if (!state.dummyProductsPromise) {
-                state.dummyProductsPromise = loadDummyJSON();
+            // Build Django products endpoint.
+            const endpoint = utils.endpoint(urls.products);
+
+            const query = new URLSearchParams();
+
+            if (state.search) {
+                query.set("search", state.search);
             }
 
-            console.log("WAITING FOR DUMMYJSON...");
-            const dummyProducts = await state.dummyProductsPromise;
-            console.log("DUMMYJSON PROMISE RESOLVED:", dummyProducts);
+            const requestUrl = query.toString()
+                ? `${endpoint}?${query.toString()}`
+                : endpoint;
 
-            console.log("DUMMYJSON PRODUCT COUNT:", dummyProducts?.length);
+            // Retrieve products from Django.
+            const data = await api.get(requestUrl);
 
             // Ignore outdated requests.
             if (requestId !== state.requests.products) {
                 return;
             }
 
-            if (!Array.isArray(dummyProducts)) {
-                throw new Error("Invalid DummyJSON product response.");
-            }
-
-            // DummyJSON is the sole product source.
-            let products = dummyProducts.map(enrichProduct);
-
-            // Apply text search locally.
-            if (state.search) {
-
-                const query = state.search.toLowerCase();
-
-                products = products.filter(product =>
-                    String(product.title || "").toLowerCase().includes(query) ||
-                    String(product.category || "").toLowerCase().includes(query) ||
-                    String(product.brand || "").toLowerCase().includes(query)
+            if (!data || !Array.isArray(data.products)) {
+                throw new Error(
+                    "Invalid merchandise product response."
                 );
-
             }
 
-            state.products = products;
+            // Preserve original Django response.
+            state.djangoProducts = data.products;
 
-            state.categories = [
-                ...new Set(
-                    dummyProducts
-                        .map(product => product.category)
-                        .filter(Boolean)
-                )
-            ].sort((a, b) => a.localeCompare(b));
+            // Normalize Django products for the frontend.
+            state.products = data.products.map(product => {
 
-            // Reset invalid category selections.
-            if (
-                state.activeCategory !== "all" &&
-                !state.categories.includes(state.activeCategory)
-            ) {
-                state.activeCategory = "all";
-            }
+                const price = utils.number(product.price);
 
-            console.log(
-                "DUMMYJSON PRODUCTS LOADED:",
-                dummyProducts.length
-            );
+                return {
 
-            console.log(
-                "PRODUCTS DISPLAYED:",
-                state.products.length
-            );
+                    ...product,
 
+                    id: product.id,
+
+                    title: product.title || "Unnamed Product",
+
+                    description: product.description || "",
+
+                    brand: product.brand || "",
+
+                    category: product.category || "Uncategorized",
+
+                    sku: product.sku || "",
+
+                    barcode: product.barcode || "",
+
+                    originalPrice: price,
+
+                    sellingPrice: price,
+
+                    discountedPrice: price,
+
+                    discountPercentage: 0,
+
+                    rating: utils.number(product.rating),
+
+                    stock: utils.number(product.stock),
+
+                    weight: utils.number(product.weight),
+
+                    width: utils.number(product.width),
+
+                    height: utils.number(product.height),
+
+                    depth: utils.number(product.depth),
+
+                    thumbnail: product.thumbnail || ""
+
+                };
+
+            });
+
+            // Initialize category state.
+            state.activeCategory ??= "all";
+
+            // Render categories.
             renderProductCategories();
 
+            // Apply category filtering.
             applyProductFilters();
-
-            console.log("PRODUCT RENDERING COMPLETED");
 
         } catch (error) {
 
@@ -767,7 +768,7 @@
             }
 
             console.error(
-                "DummyJSON product loading failed:",
+                "Django merchandise loading failed:",
                 error
             );
 
@@ -777,8 +778,8 @@
             );
 
         }
-    }
 
+    }
 
     /* ========================================================
        12. PRODUCT CATEGORY FILTERS
@@ -1151,9 +1152,6 @@
             ? `${utils.number(product.dimensions.width)} × ${utils.number(product.dimensions.height)} × ${utils.number(product.dimensions.depth)}`
             : "Not provided";
 
-        const activeTab =
-            state.activeCardTabs?.[String(product.id)] || "price";
-
         return `
 
             <article
@@ -1275,45 +1273,9 @@
                     </div>
 
                 </div>
-
-
-                <!-- PRODUCT CARD NAVIGATION -->
-
-                <div class="grid grid-cols-2 border-y border-gray-200">
-
-                    <button
-                        type="button"
-                        data-card-tab="price"
-                        aria-selected="${activeTab === "price"}"
-                        class="border-b-2 px-3 py-3 text-sm font-semibold
-                        ${activeTab === "price"
-                            ? "border-blue-600 bg-white text-blue-700"
-                            : "border-transparent text-gray-500"}">
-
-                        Price Planner
-
-                    </button>
-
-                    <button
-                        type="button"
-                        data-card-tab="planogram"
-                        aria-selected="${activeTab === "planogram"}"
-                        class="border-b-2 px-3 py-3 text-sm font-semibold
-                        ${activeTab === "planogram"
-                            ? "border-blue-600 bg-white text-blue-700"
-                            : "border-transparent text-gray-500"}">
-
-                        Planogram
-
-                    </button>
-
-                </div>
-
                 <!-- PRICE PLANNER -->
-
                 <div
-                    data-card-panel="price"
-                    class="${activeTab === "price" ? "" : "hidden"} flex-1 space-y-4 p-4">
+                    class="flex-1 space-y-4 p-4">
 
                     <div>
 
@@ -1413,13 +1375,10 @@
                     </div>
 
                 </div>
-
-
                 <!-- MERCHANDISE PLANOGRAM -->
 
                 <div
-                    data-card-panel="planogram"
-                    class="${activeTab === "planogram" ? "" : "hidden"} space-y-3 p-4">
+                    class="space-y-3 p-4">
 
                     <div>
 
@@ -1848,58 +1807,12 @@
                 return;
             }
 
-            /* PRODUCT CARD TABS */
-            const tab = event.target.closest(
-                "[data-card-tab]"
-            );
+        }); // CLOSE CLICK EVENT LISTENER
 
-            if (!tab || !card.contains(tab)) return;
-
-            const selected = tab.dataset.cardTab;
-
-            if (!["price", "planogram"].includes(selected)) {
-                return;
-            }
-
-            // Use centralized application state
-            state.activeCardTabs[productId] = selected;
-
-            card.querySelectorAll("[data-card-tab]").forEach(button => {
-
-                const active =
-                    button.dataset.cardTab === selected;
-
-                button.setAttribute(
-                    "aria-selected",
-                    String(active)
-                );
-
-                button.classList.toggle(
-                    "border-blue-600",
-                    active
-                );
-
-                button.classList.toggle(
-                    "text-blue-700",
-                    active
-                );
-
-            });
-
-
-            card.querySelectorAll("[data-card-panel]").forEach(panel => {
-
-                panel.classList.toggle(
-                    "hidden",
-                    panel.dataset.cardPanel !== selected
-                );
-
-            });
-
-        });
         /* ====================================================
           PRODUCT CARD CHANGE EVENTS
           ==================================================== */
+
         container.addEventListener("change", event => {
 
             const card = event.target.closest(".product-card");
@@ -1908,13 +1821,19 @@
                 return;
             }
 
-            const product = products.find(
-                item =>
-                    String(item.id) === String(card.dataset.productId)
+            // const product = products.find(
+            //     item =>
+            //         String(item.id) === String(card.dataset.productId)
+            // );
+
+            const product = state.products.find(
+                item => String(item.id) === String(productId)
             );
 
             if (!product) return;
+
             /* UPDATE FIXTURE PREVIEW */
+
             if (event.target.matches("[data-fixture-type]")) {
 
                 const preview = card.querySelector(
@@ -1937,7 +1856,9 @@
 
                 return;
             }
+
             /* UPDATE PREVIEW QUANTITY */
+
             if (event.target.matches("[data-placement-quantity]")) {
 
                 const preview = card.querySelector(
@@ -1955,9 +1876,12 @@
                             quantity: event.target.value
                         }
                     );
+
                 }
+
                 return;
             }
+
             /* RECALCULATE PLANNER PRICE */
 
             if (
@@ -1966,10 +1890,14 @@
             ) {
                 updatePlannerPrice(card);
             }
+
         });
+
+
         /* ====================================================
           LIVE PRICE INPUT EVENTS
           ==================================================== */
+
         container.addEventListener("input", event => {
 
             if (
@@ -1984,7 +1912,9 @@
             if (card) {
                 updatePlannerPrice(card);
             }
+
         });
+
     }
     /* ========================================================
       CHUNK 3E — SAVE PRODUCT PLANNER
@@ -2081,12 +2011,12 @@
         const existing = findSummary(productId) || {};
 
         const fixtureId =
-            selectedFixture?.id ??
+            state.selectedFixture?.id ??
             existing.fixtureId ??
             null;
 
         const fixtureName =
-            selectedFixture?.name ??
+            state.selectedFixture?.name ??
             existing.fixtureName ??
             "";
         /* BUILD MERCHANDISE RECORD */
@@ -2130,18 +2060,23 @@
 
         };
         /* INSERT OR UPDATE SUMMARY */
-        const index = summary.findIndex(
+        // const index = summary.findIndex(
+        //     item =>
+        //         String(item.productId) === String(productId)
+        // );
+
+        const index = state.summary.findIndex(
             item =>
                 String(item.productId) === String(productId)
         );
 
         if (index < 0) {
 
-            summary.push(record);
+            state.summary.push(record);
 
         } else {
 
-            summary[index] = record;
+            state.summary[index] = record;
 
         }
         /* PERSIST DATA */
@@ -2365,9 +2300,11 @@
 
         initializeSummaryEvents();
     }
+
     /* ========================================================
       CHUNK 3F — SUMMARY TABLE EVENTS
       ======================================================== */
+
     function initializeSummaryEvents() {
 
         const body = elements.summaryTableBody;
@@ -2406,9 +2343,11 @@
         });
 
     }
+
     /* ========================================================
       CHUNK 3F — SAVE SUMMARY ROW
       ======================================================== */
+
     function saveSummaryRow(productId) {
 
         const record = findSummary(productId);
@@ -2481,9 +2420,11 @@
         );
 
     }
+
     /* ========================================================
       CHUNK 3F — DELETE SUMMARY ROW
       ======================================================== */
+
     function deleteSummaryRow(productId) {
 
         const record = findSummary(productId);
@@ -2496,16 +2437,16 @@
             return;
         }
 
-        const previous = summary;
+        const previous = state.summary;
 
-        summary = summary.filter(
+        state.summary = state.summary.filter(
             item =>
                 String(item.productId) !== String(productId)
         );
 
         if (!persistSummary()) {
 
-            summary = previous;
+            state.summary = previous;
 
             renderSummary();
 
@@ -2519,12 +2460,14 @@
         );
 
     }
+
     /* ========================================================
       CHUNK 3F — SAVE ALL SUMMARY RECORDS
       ======================================================== */
+
     function saveAllSummary() {
 
-        if (!summary.length) {
+        if (!state.summary.length) {
 
             showSummaryMessage(
                 "There are no records to save.",
@@ -2540,7 +2483,9 @@
             ?.querySelectorAll("[data-summary-id]");
 
         if (!rows) return;
+
         /* VALIDATE ALL ROWS FIRST */
+
         for (const row of rows) {
 
             const record = findSummary(
@@ -2582,18 +2527,23 @@
             });
 
         }
+
         /* BACKUP EXISTING RECORDS */
-        const previous = summary.map(item => ({
+
+        const previous = state.summary.map(item => ({
             ...item,
             channels: [...(item.channels || [])]
         }));
+
         /* APPLY UPDATES */
+
         updates.forEach(({ record, price, channels }) => {
 
             const pricing = calculatePricing(
                 price,
                 record.plannerDiscount
             );
+
             Object.assign(record, {
 
                 sellingPrice: pricing.originalPrice,
@@ -2607,10 +2557,12 @@
             });
 
         });
+
         /* PERSIST CHANGES */
+
         if (!persistSummary()) {
 
-            summary = previous;
+            state.summary = previous;
 
             renderSummary();
 
@@ -2624,12 +2576,14 @@
         );
 
     }
+
     /* ========================================================
       CHUNK 3F — CLEAR ALL SUMMARY RECORDS
       ======================================================== */
+
     function clearAllSummary() {
 
-        if (!summary.length) {
+        if (!state.summary.length) {
 
             showSummaryMessage(
                 "The summary is already empty.",
@@ -2645,13 +2599,13 @@
             return;
         }
 
-        const previous = summary;
+        const previous = state.summary;
 
-        summary = [];
+        state.summary = [];
 
         if (!persistSummary()) {
 
-            summary = previous;
+            state.summary = previous;
 
             renderSummary();
 
@@ -2665,623 +2619,657 @@
         );
 
     }
-      /* =========================================================
-        CHUNK 3G — SUMMARY BUTTONS
-        ========================================================= */
-      function initializeSummaryButtons() {
 
-          elements.saveAllSummary?.addEventListener(
-              "click",
-              saveAllSummary
-          );
+    /* =========================================================
+      CHUNK 3G — SUMMARY BUTTONS
+      ========================================================= */
 
-          elements.clearAllSummary?.addEventListener(
-              "click",
-              clearAllSummary
-          );
+    let summaryButtonsInitialized = false;
 
-      }
-      /* =========================================================
-        CHUNK 3G — ADD PRODUCT TO FIXTURE
-        ========================================================= */
-      async function addProductToFixture(productId, card) {
+    function initializeSummaryButtons() {
 
-          if (!selectedFixture || !card) {
+        if (summaryButtonsInitialized) return;
 
-              showSummaryMessage(
-                  "Please select a fixture on the floor plan first.",
-                  false
-              );
+        summaryButtonsInitialized = true;
 
-              return;
-          }
+        elements.saveAllSummary?.addEventListener(
+            "click",
+            saveAllSummary
+        );
 
-          const product = products.find(
-              item => String(item.id) === String(productId)
-          );
+        elements.clearAllSummary?.addEventListener(
+            "click",
+            clearAllSummary
+        );
 
-          const button = card.querySelector(
-              "[data-add-product]"
-          );
+    }
 
-          if (!product || !button || button.disabled) return;
+    /* =========================================================
+      CHUNK 3G — ADD PRODUCT TO FIXTURE
+      ========================================================= */
 
-          const quantity = Number(
-              card.querySelector("[data-placement-quantity]")?.value
-          );
+    async function addProductToFixture(productId, card) {
 
-          const facings = Number(
-              card.querySelector("[data-placement-facings]")?.value
-          );
+        const fixture = state.selectedFixture;
 
-          // Validate placement.
-          if (
-              !Number.isInteger(quantity) ||
-              quantity < 1 ||
-              quantity > 10000 ||
-              !Number.isInteger(facings) ||
-              facings < 1 ||
-              facings > quantity
-          ) {
+        if (!fixture?.id || !card) {
 
-              showSummaryMessage(
-                  "Quantity must be between 1 and 10,000. Facings must be between 1 and quantity.",
-                  false
-              );
+            showSummaryMessage(
+                "Please select a fixture on the floor plan first.",
+                false
+            );
 
-              return;
-          }
+            return;
+        }
 
-          const fixture = selectedFixture;
+        const product = state.products.find(
+            item => String(item.id) === String(productId)
+        );
 
-          const originalText = button.textContent;
+        const button = card.querySelector(
+            "[data-add-product]"
+        );
 
-          button.disabled = true;
-          button.textContent = "Adding...";
+        if (!product || !button || button.disabled) return;
 
-          try {
+        const quantity = Number(
+            card.querySelector("[data-placement-quantity]")?.value
+        );
 
-              // Add product through the API.
-              await api.get(
-                  utils.endpoint(urls.addItem, fixture.id),
-                  {
-                      method: "POST",
+        const facings = Number(
+            card.querySelector("[data-placement-facings]")?.value
+        );
 
-                      headers: {
-                          "Content-Type": "application/json"
-                      },
+        if (
+            !Number.isInteger(quantity) ||
+            quantity < 1 ||
+            quantity > 10000 ||
+            !Number.isInteger(facings) ||
+            facings < 1 ||
+            facings > quantity
+        ) {
 
-                      body: JSON.stringify({
-                          product_id: product.id,
-                          quantity,
-                          facings
-                      })
-                  }
-              );
+            showSummaryMessage(
+                "Quantity must be between 1 and 10,000. Facings must be between 1 and quantity.",
+                false
+            );
 
-              // Save the product planner.
-              saveProductPlanner(productId, card);
+            return;
+        }
 
-              // Refresh fixture planogram.
-              await loadPlanogram(fixture.id);
+        const originalText = button.textContent;
 
-              showSummaryMessage(
-                  `${product.title} added to ${fixture.name}.`
-              );
+        button.disabled = true;
+        button.textContent = "Adding...";
 
-          } catch (error) {
+        try {
 
-              console.error(
-                  "Unable to add product to fixture:",
-                  error
-              );
+            await api.get(
+                utils.endpoint(urls.addItem, fixture.id),
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        product_id: product.id,
+                        quantity,
+                        facings
+                    })
+                }
+            );
 
-              showSummaryMessage(
-                  error.message || "Unable to add product.",
-                  false
-              );
+            saveProductPlanner(productId, card);
 
-          } finally {
+            await loadPlanogram(fixture.id);
 
-              button.disabled = false;
-              button.textContent = originalText;
+            showSummaryMessage(
+                `${product.title} added to ${fixture.name}.`
+            );
 
-          }
+        } catch (error) {
 
-      }
-      /* =========================================================
-        CHUNK 3G — LOAD FIXTURE PLANOGRAM
-        ========================================================= */
-      async function loadPlanogram(fixtureId) {
+            console.error(
+                "Unable to add product to fixture:",
+                error
+            );
 
-          const container = elements.planogramContainer;
+            showSummaryMessage(
+                error.message || "Unable to add product.",
+                false
+            );
 
-          if (!container || !fixtureId) return;
+        } finally {
 
-          // Prevent outdated requests from replacing newer results.
-          const requestId = ++state.planogramRequestSequence;
+            button.disabled = false;
+            button.textContent = originalText;
 
-          utils.loading(
-              container,
-              "Loading fixture planogram..."
-          );
+        }
 
-          try {
+    }
 
-              const data = await api.get(
-                  utils.endpoint(urls.fixturePlanogram, fixtureId)
-              );
 
-              // Ignore outdated responses.
-              if (
-                  requestId !== state.planogramRequestSequence ||
-                  String(selectedFixture?.id) !== String(fixtureId)
-              ) {
-                  return;
-              }
+    /* =========================================================
+      CHUNK 3G — LOAD FIXTURE PLANOGRAM
+      ========================================================= */
 
-              // Store current planogram.
-              state.planogram = data;
+    async function loadPlanogram(fixtureId) {
 
-              // Render planogram views.
-              renderPlanogram(data);
+        const container = elements.planogramContainer;
 
-              renderPlanogram2D(data);
+        if (!container || !fixtureId) return;
 
-          } catch (error) {
+        const requestId = ++state.planogramRequestSequence;
 
-              if (requestId !== state.planogramRequestSequence) {
-                  return;
-              }
+        utils.loading(
+            container,
+            "Loading fixture planogram..."
+        );
 
-              console.error(
-                  "Planogram loading failed:",
-                  error
-              );
+        try {
 
-              utils.loading(
-                  container,
-                  error.message || "Unable to load fixture planogram."
-              );
+            const data = await api.get(
+                utils.endpoint(urls.fixturePlanogram, fixtureId)
+            );
 
-          }
+            // Ignore outdated responses.
+            if (
+                requestId !== state.planogramRequestSequence ||
+                String(state.selectedFixture?.id) !== String(fixtureId)
+            ) {
+                return;
+            }
 
-      }
-      /* =========================================================
-        CHUNK 4A — ASSIGN PRODUCT TO SHELF
-        ========================================================= */
-      async function assignProductToShelf(itemId, shelfId) {
+            state.planogram = data;
 
-          const fixtureId = selectedFixture?.id;
+            renderPlanogram(data);
 
-          if (!fixtureId || !itemId || !shelfId) {
-              throw new Error(
-                  "Missing fixture, product or destination shelf."
-              );
-          }
+            renderPlanogram2D(data);
 
-          try {
+        } catch (error) {
 
-              return await api.get(
-                  utils.endpoint(
-                      urls.updateFixtureProduct,
-                      fixtureId,
-                      itemId
-                  ),
-                  {
-                      method: "POST",
+            if (requestId !== state.planogramRequestSequence) {
+                return;
+            }
 
-                      headers: {
-                          "Content-Type": "application/x-www-form-urlencoded",
-                          "X-Requested-With": "XMLHttpRequest"
-                      },
+            console.error(
+                "Planogram loading failed:",
+                error
+            );
 
-                      body: new URLSearchParams({
-                          shelf_id: String(shelfId)
-                      }).toString()
-                  }
-              );
+            utils.loading(
+                container,
+                error.message || "Unable to load fixture planogram."
+            );
 
-          } catch (error) {
+        }
 
-              console.error(
-                  "Shelf assignment failed:",
-                  error
-              );
+    }
 
-              throw error;
 
-          }
+    /* =========================================================
+      CHUNK 4A — ASSIGN PRODUCT TO SHELF
+      ========================================================= */
 
-      }
-      /* =========================================================
+    async function assignProductToShelf(itemId, shelfId) {
+
+        const fixtureId = state.selectedFixture?.id;
+
+        if (!fixtureId || !itemId || !shelfId) {
+
+            throw new Error(
+                "Missing fixture, product or destination shelf."
+            );
+
+        }
+
+        try {
+
+            return await api.get(
+                utils.endpoint(
+                    urls.updateFixtureProduct,
+                    fixtureId,
+                    itemId
+                ),
+                {
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type": "application/x-www-form-urlencoded",
+                        "X-Requested-With": "XMLHttpRequest"
+                    },
+
+                    body: new URLSearchParams({
+                        shelf_id: String(shelfId)
+                    }).toString()
+                }
+            );
+
+        } catch (error) {
+
+            console.error(
+                "Shelf assignment failed:",
+                error
+            );
+
+            throw error;
+
+        }
+
+    }
+
+    /* =========================================================
       CHUNK 4B — RENDER FIXTURE PLANOGRAM
       ========================================================= */
-      function renderPlanogram(data) {
-
-          const container = elements.planogramContainer;
-
-          if (!container) return;
-
-          const items = data.items ||
-              data.planogram_items ||
-              (
-                  Array.isArray(data.planogram)
-                      ? data.planogram
-                      : data.planogram?.items
-              ) ||
-              [];
 
-          if (!Array.isArray(items)) {
+    function renderPlanogram(data) {
+
+        const container = elements.planogramContainer;
 
-              utils.loading(
-                  container,
-                  "Unable to load fixture products."
-              );
+        if (!container) return;
+
+        const items = data.items ||
+            data.planogram_items ||
+            (
+                Array.isArray(data.planogram)
+                    ? data.planogram
+                    : data.planogram?.items
+            ) ||
+            [];
 
-              return;
-          }
+        if (!Array.isArray(items)) {
 
-          if (!items.length) {
+            utils.loading(
+                container,
+                "Unable to load fixture products."
+            );
 
-              container.innerHTML = `
-                  <p class="py-4 text-sm text-gray-500">
-                      No products currently added to this fixture.
-                  </p>
-              `;
+            return;
+        }
 
-              return;
-          }
+        if (!items.length) {
 
-          container.innerHTML = items.map(item => {
+            container.innerHTML = `
+                <p class="py-4 text-sm text-gray-500">
+                    No products currently added to this fixture.
+                </p>
+            `;
 
-              const product = item.product || item;
+            return;
+        }
 
-              const title = product.title || "Unnamed Product";
+        container.innerHTML = items.map(item => {
 
-              const quantity = Math.max(
-                  1,
-                  number(item.quantity, 1)
-              );
+            const product = item.product || item;
 
-              const facings = Math.max(
-                  1,
-                  number(item.facings, 1)
-              );
+            const title = product.title || "Unnamed Product";
 
-              const image = product.thumbnail || "";
+            const quantity = Math.max(
+                1,
+                number(item.quantity, 1)
+            );
 
-              return `
-                  <div
-                      class="mb-3 flex gap-4 rounded-xl border border-gray-200 bg-white p-3"
-                      data-planogram-item="${escapeHTML(item.id)}">
+            const facings = Math.max(
+                1,
+                number(item.facings, 1)
+            );
 
-                      <div class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100">
+            const image = product.thumbnail || "";
 
-                          ${
-                              image
-                                  ? `
-                                      <img
-                                          src="${escapeHTML(image)}"
-                                          alt="${escapeHTML(title)}"
-                                          loading="lazy"
-                                          class="h-full w-full object-contain">
-                                  `
-                                  : `
-                                      <span class="text-xs text-gray-400">
-                                          No image
-                                      </span>
-                                  `
-                          }
+            return `
+                <div
+                    class="mb-3 flex gap-4 rounded-xl border border-gray-200 bg-white p-3"
+                    data-planogram-item="${escapeHTML(item.id)}">
 
-                      </div>
+                    <div class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100">
 
-                      <div class="min-w-0 flex-1">
+                        ${
+                            image
+                                ? `
+                                    <img
+                                        src="${escapeHTML(image)}"
+                                        alt="${escapeHTML(title)}"
+                                        loading="lazy"
+                                        class="h-full w-full object-contain">
+                                `
+                                : `
+                                    <span class="text-xs text-gray-400">
+                                        No image
+                                    </span>
+                                `
+                        }
 
-                          <h4 class="text-sm font-semibold text-gray-900">
-                              ${escapeHTML(title)}
-                          </h4>
+                    </div>
 
-                          <p class="mt-2 text-xs text-gray-600">
-                              ${facings} facing${facings !== 1 ? "s" : ""}
-                              · Qty: ${quantity}
-                          </p>
+                    <div class="min-w-0 flex-1">
 
-                          <p class="mt-2 text-xs text-gray-500">
-                              Weight: ${number(product.weight)} (API units)
-                          </p>
+                        <h4 class="text-sm font-semibold text-gray-900">
+                            ${escapeHTML(title)}
+                        </h4>
 
-                          <p class="mt-1 text-xs text-gray-500">
-                              Dimensions:
-                              ${number(product.width ?? product.dimensions?.width)} ×
-                              ${number(product.height ?? product.dimensions?.height)} ×
-                              ${number(product.depth ?? product.dimensions?.depth)}
-                              (API units)
-                          </p>
+                        <p class="mt-2 text-xs text-gray-600">
+                            ${facings} facing${facings !== 1 ? "s" : ""}
+                            · Qty: ${quantity}
+                        </p>
 
-                          <button
-                              type="button"
-                              data-delete-planogram-item="${escapeHTML(item.id)}"
-                              class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100">
+                        <p class="mt-2 text-xs text-gray-500">
+                            Weight: ${number(product.weight)} (API units)
+                        </p>
 
-                              Remove
+                        <p class="mt-1 text-xs text-gray-500">
+                            Dimensions:
+                            ${number(product.width ?? product.dimensions?.width)} ×
+                            ${number(product.height ?? product.dimensions?.height)} ×
+                            ${number(product.depth ?? product.dimensions?.depth)}
+                            (API units)
+                        </p>
 
-                          </button>
+                        <button
+                            type="button"
+                            data-delete-planogram-item="${escapeHTML(item.id)}"
+                            class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100">
 
-                      </div>
+                            Remove
 
-                  </div>
-              `;
+                        </button>
 
-          }).join("");
+                    </div>
 
-          initializePlanogramEvents();
+                </div>
+            `;
 
-      }
-      /* =========================================================
-        CHUNK 4C — RENDER 2D FIXTURE PLANOGRAM
-        ========================================================= */
-      function renderPlanogram2D(data) {
+        }).join("");
 
-          const container = elements.planogramContainer;
+        initializePlanogramEvents();
 
-          if (!container) return;
+    }
 
-          const fixture = data.fixture || {};
+    /* =========================================================
+      CHUNK 4C — RENDER 2D FIXTURE PLANOGRAM
+      ========================================================= */
 
-          const width = number(fixture.width);
-          const depth = number(fixture.depth);
+    function renderPlanogram2D(data) {
 
-          if (width <= 0 || depth <= 0) {
+        const container = elements.planogramContainer;
 
-              console.error("Invalid fixture dimensions.");
+        if (!container) return;
 
-              return;
-          }
-          // Sort shelves by position.
-          const shelves = [...(data.shelves || [])]
-              .sort((a, b) =>
-                  number(a.position) - number(b.position)
-              );
+        const fixture = data.fixture || {};
 
-          const unassigned = data.unassigned_items || [];
+        const width = number(fixture.width);
+        const depth = number(fixture.depth);
 
-          const assigned = shelves.flatMap(
-              shelf => shelf.items || []
-          );
+        if (width <= 0 || depth <= 0) {
 
-          const section = document.createElement("section");
+            console.error("Invalid fixture dimensions.");
 
-          section.dataset.planogram2d = "";
+            return;
+        }
 
-          section.className = "mb-5 space-y-3";
+        // Sort shelves by position.
+        const shelves = [...(data.shelves || [])]
+            .sort((a, b) =>
+                number(a.position) - number(b.position)
+            );
 
-          section.innerHTML = `
+        const unassigned = data.unassigned_items || [];
 
-              <div class="flex flex-wrap items-center justify-between gap-2">
+        const assigned = shelves.flatMap(
+            shelf => shelf.items || []
+        );
 
-                  <h4 class="text-sm font-semibold text-gray-900">
-                      2D Fixture Layout
-                  </h4>
+        const section = document.createElement("section");
 
-                  <span class="text-xs text-gray-500">
-                      ${width.toFixed(2)} m × ${depth.toFixed(2)} m
-                  </span>
+        section.dataset.planogram2d = "";
 
-              </div>
-              <!-- FIXTURE CANVAS -->
-              <div
-                  class="relative w-full overflow-hidden rounded-xl border-2 border-gray-400 bg-gray-100 p-3"
-                  style="
-                      aspect-ratio:${width}/${depth};
-                      min-height:190px;
-                      max-height:420px;
-                      background-image:
-                          linear-gradient(#d1d5db 1px,transparent 1px),
-                          linear-gradient(90deg,#d1d5db 1px,transparent 1px);
-                      background-size:20px 20px;
-                  "
-              >
+        section.className = "mb-5 space-y-3";
 
-                  <div
-                      class="relative z-10 flex h-full flex-col gap-2 overflow-y-auto"
-                      data-shelf-container
-                  >
+        section.innerHTML = `
 
-                      ${
-                          shelves.map((shelf, index) => `
+            <div class="flex flex-wrap items-center justify-between gap-2">
 
-                              <div
-                                  data-shelf-id="${escapeHTML(shelf.id)}"
-                                  class="flex min-h-16 flex-1 flex-col gap-2 rounded-lg border border-gray-300 bg-white/95 p-2 shadow-sm"
-                              >
+                <h4 class="text-sm font-semibold text-gray-900">
+                    2D Fixture Layout
+                </h4>
 
-                                  <div class="flex items-center justify-between">
+                <span class="text-xs text-gray-500">
+                    ${width.toFixed(2)} m × ${depth.toFixed(2)} m
+                </span>
 
-                                      <span class="text-xs font-bold uppercase tracking-wide text-gray-600">
-                                          ${escapeHTML(
-                                              shelf.name || `Shelf ${index + 1}`
-                                          )}
-                                      </span>
+            </div>
 
-                                      <span class="text-xs text-gray-400">
-                                          ${(shelf.items || []).length} products
-                                      </span>
+            <!-- FIXTURE CANVAS -->
 
-                                  </div>
+            <div
+                class="relative w-full overflow-hidden rounded-xl border-2 border-gray-400 bg-gray-100 p-3"
+                style="
+                    aspect-ratio:${width}/${depth};
+                    min-height:190px;
+                    max-height:420px;
+                    background-image:
+                        linear-gradient(#d1d5db 1px,transparent 1px),
+                        linear-gradient(90deg,#d1d5db 1px,transparent 1px);
+                    background-size:20px 20px;
+                "
+            >
 
-                                  <div
-                                      class="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                                      data-shelf-drop="${escapeHTML(shelf.id)}"
-                                  >
+                <div
+                    class="relative z-10 flex h-full flex-col gap-2 overflow-y-auto"
+                    data-shelf-container
+                >
 
-                                      ${
-                                          (shelf.items || []).map(item =>
-                                              renderPlanogramProduct(item)
-                                          ).join("")
-                                          ||
-                                          `
-                                              <div class="flex min-h-10 items-center justify-center rounded-md border border-dashed border-gray-300 text-xs text-gray-400">
-                                                  Drop products here
-                                              </div>
-                                          `
-                                      }
+                    ${
+                        shelves.map((shelf, index) => `
 
-                                  </div>
+                            <div
+                                data-shelf-id="${escapeHTML(shelf.id)}"
+                                class="flex min-h-16 flex-1 flex-col gap-2 rounded-lg border border-gray-300 bg-white/95 p-2 shadow-sm"
+                            >
 
-                              </div>
+                                <div class="flex items-center justify-between">
 
-                          `).join("")
-                          ||
-                          `
-                              <div class="flex flex-1 items-center justify-center text-sm text-gray-500">
-                                  No shelves configured for this fixture.
-                              </div>
-                          `
-                      }
+                                    <span class="text-xs font-bold uppercase tracking-wide text-gray-600">
+                                        ${escapeHTML(
+                                            shelf.name || `Shelf ${index + 1}`
+                                        )}
+                                    </span>
 
-                  </div>
+                                    <span class="text-xs text-gray-400">
+                                        ${(shelf.items || []).length} products
+                                    </span>
 
-              </div>
-              <!-- UNASSIGNED PRODUCTS -->
-              ${
-                  unassigned.length
-                      ? `
+                                </div>
 
-                          <div class="rounded-lg border border-amber-300 bg-amber-50 p-3">
+                                <div
+                                    class="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                                    data-shelf-drop="${escapeHTML(shelf.id)}"
+                                >
 
-                              <p class="mb-2 text-xs font-bold uppercase tracking-wide text-amber-800">
-                                  Unassigned Products (${unassigned.length})
-                              </p>
+                                    ${
+                                        (shelf.items || []).map(item =>
+                                            renderPlanogramProduct(item)
+                                        ).join("")
+                                        ||
+                                        `
+                                            <div class="flex min-h-10 items-center justify-center rounded-md border border-dashed border-gray-300 text-xs text-gray-400">
+                                                Drop products here
+                                            </div>
+                                        `
+                                    }
 
-                              <div class="space-y-2">
+                                </div>
 
-                                  ${
-                                      unassigned.map(item =>
-                                          renderPlanogramProduct(item, true)
-                                      ).join("")
-                                  }
+                            </div>
 
-                              </div>
+                        `).join("")
+                        ||
+                        `
+                            <div class="flex flex-1 items-center justify-center text-sm text-gray-500">
+                                No shelves configured for this fixture.
+                            </div>
+                        `
+                    }
 
-                          </div>
+                </div>
 
-                      `
-                      : ""
-              }
-              <!-- PLANOGRAM STATISTICS -->
-              <p class="text-xs text-gray-500">
+            </div>
 
-                  ${assigned.length + unassigned.length} total products
+            <!-- UNASSIGNED PRODUCTS -->
 
-                  · ${assigned.length} assigned
+            ${
+                unassigned.length
+                    ? `
 
-                  · ${unassigned.length} unassigned
+                        <div class="rounded-lg border border-amber-300 bg-amber-50 p-3">
 
-                  · ${
-                      assigned.reduce(
-                          (sum, item) =>
-                              sum + number(item.facings),
-                          0
-                      )
-                  } assigned facings
+                            <p class="mb-2 text-xs font-bold uppercase tracking-wide text-amber-800">
+                                Unassigned Products (${unassigned.length})
+                            </p>
 
-              </p>
+                            <div class="space-y-2">
 
-          `;
-          // Replace previous 2D layout.
-          container.querySelector(
-              "[data-planogram2d]"
-          )?.remove();
+                                ${
+                                    unassigned.map(item =>
+                                        renderPlanogramProduct(item, true)
+                                    ).join("")
+                                }
 
-          container.prepend(section);
+                            </div>
 
-          initializePlanogramEvents();
+                        </div>
 
-      }
-      /* =========================================================
+                    `
+                    : ""
+            }
+
+            <!-- PLANOGRAM STATISTICS -->
+
+            <p class="text-xs text-gray-500">
+
+                ${assigned.length + unassigned.length} total products
+
+                · ${assigned.length} assigned
+
+                · ${unassigned.length} unassigned
+
+                · ${
+                    assigned.reduce(
+                        (sum, item) =>
+                            sum + number(item.facings),
+                        0
+                    )
+                } assigned facings
+
+            </p>
+
+        `;
+
+        // Replace previous 2D layout.
+        container.querySelector(
+            "[data-planogram2d]"
+        )?.remove();
+
+        container.prepend(section);
+
+        initializePlanogramEvents();
+
+    }
+
+    /* =========================================================
       CHUNK 4D — REUSABLE PLANOGRAM PRODUCT
       ========================================================= */
-      function renderPlanogramProduct(item, unassigned = false) {
 
-          const product = item.product || item;
+    function renderPlanogramProduct(item, unassigned = false) {
 
-          const title =
-              product.title ||
-              item.product_title ||
-              "Unnamed Product";
+        const product = item.product || item;
 
-          const image =
-              product.thumbnail ||
-              product.images?.[0] ||
-              "";
+        const title =
+            product.title ||
+            item.product_title ||
+            "Unnamed Product";
 
-          const facings = Math.max(
-              1,
-              Math.floor(number(item.facings, 1))
-          );
+        const image =
+            product.thumbnail ||
+            product.images?.[0] ||
+            "";
 
-          const quantity = Math.max(
-              0,
-              Math.floor(number(item.quantity))
-          );
+        const facings = Math.max(
+            1,
+            Math.floor(number(item.facings, 1))
+        );
 
-          return `
+        const quantity = Math.max(
+            0,
+            Math.floor(number(item.quantity))
+        );
 
-              <div
-                  draggable="true"
-                  data-planogram-item="${escapeHTML(item.id)}"
-                  data-shelf-id="${escapeHTML(item.shelf_id || "")}"
-                  class="flex min-w-0 cursor-grab items-center gap-3 rounded-lg border border-blue-300 bg-white p-2 shadow-sm active:cursor-grabbing"
-              >
+        return `
 
-                  <img
-                      src="${escapeHTML(image)}"
-                      alt="${escapeHTML(title)}"
-                      loading="lazy"
-                      class="h-14 w-14 shrink-0 rounded-lg border border-gray-200 bg-white object-contain"
-                  >
+            <div
+                draggable="true"
+                data-planogram-item="${escapeHTML(item.id)}"
+                data-shelf-id="${escapeHTML(item.shelf_id || "")}"
+                class="flex min-w-0 cursor-grab items-center gap-3 rounded-lg border border-blue-300 bg-white p-2 shadow-sm active:cursor-grabbing"
+            >
 
-                  <div class="min-w-0 flex-1">
+                ${
+                    image
+                        ? `
+                            <img
+                                src="${escapeHTML(image)}"
+                                alt="${escapeHTML(title)}"
+                                loading="lazy"
+                                class="h-14 w-14 shrink-0 rounded-lg border border-gray-200 bg-white object-contain"
+                            >
+                        `
+                        : `
+                            <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-xs text-gray-400">
+                                No image
+                            </div>
+                        `
+                }
 
-                      <p class="break-words text-xs font-semibold text-gray-800">
-                          ${escapeHTML(title)}
-                      </p>
+                <div class="min-w-0 flex-1">
 
-                      <div class="mt-1 flex flex-wrap gap-1">
+                    <p class="break-words text-xs font-semibold text-gray-800">
+                        ${escapeHTML(title)}
+                    </p>
 
-                          ${
-                              Array.from(
-                                  { length: Math.min(facings, 8) },
-                                  () => `
-                                      <span class="h-3 w-2 rounded-sm border border-blue-500 bg-blue-200"></span>
-                                  `
-                              ).join("")
-                          }
+                    <div class="mt-1 flex flex-wrap gap-1">
 
-                      </div>
+                        ${
+                            Array.from(
+                                { length: Math.min(facings, 8) },
+                                () => `
+                                    <span class="h-3 w-2 rounded-sm border border-blue-500 bg-blue-200"></span>
+                                `
+                            ).join("")
+                        }
 
-                      <p class="mt-1 text-xs text-gray-500">
-                          ${facings} facings · Qty ${quantity}
-                      </p>
+                    </div>
 
-                  </div>
+                    <p class="mt-1 text-xs text-gray-500">
+                        ${facings} facings · Qty ${quantity}
+                    </p>
 
-                  ${
-                      unassigned
-                          ? `
-                              <span class="shrink-0 text-xs font-medium text-amber-700">
-                                  Unassigned
-                              </span>
-                          `
-                          : ""
-                  }
+                </div>
 
-              </div>
+                ${
+                    unassigned
+                        ? `
+                            <span class="shrink-0 text-xs font-medium text-amber-700">
+                                Unassigned
+                            </span>
+                        `
+                        : ""
+                }
 
-          `;
+            </div>
 
-      }
+        `;
+
+    }
+
       /* =========================================================
         CHUNK 4D — PLANOGRAM EVENTS
         ========================================================= */
@@ -3382,7 +3370,7 @@
                   );
 
                   await loadPlanogram(
-                      selectedFixture.id
+                      state.selectedFixture.id
                   );
 
                   showSummaryMessage(
@@ -3417,7 +3405,7 @@
         ========================================================= */
       async function deletePlanogramItem(itemId, button) {
 
-          const fixtureId = selectedFixture?.id;
+          const fixtureId = state.selectedFixture?.id;
 
           if (!fixtureId) {
 
@@ -3496,7 +3484,7 @@
       ========================================================= */
       async function refreshSelectedPlanogram() {
 
-          if (!selectedFixture?.id) {
+          if (!state.selectedFixture?.id) {
 
               showSummaryMessage(
                   "Please select a fixture first.",
@@ -3556,8 +3544,13 @@
           // Reset fixture selection when changing floors.
           if (String(state.floorId) !== String(floorId)) {
 
-              selectedFixture = null;
+              state.selectedFixture = null;
+
               state.selectedFixtureId = null;
+
+              // Invalidate outstanding planogram requests.
+              state.planogramRequestSequence =
+                  (state.planogramRequestSequence || 0) + 1;
 
               utils.loading(
                   elements.fixtureDetails,
@@ -3792,8 +3785,8 @@
                   `floor-fixture floor-fixture--${fixtureType}`;
 
               const isSelected =
-                  String(state.selectedFixture?.id) ===
-                  String(fixture.id);
+                String(state.selectedFixture?.id) ===
+                String(fixture.id);
 
               if (isSelected) {
                   element.classList.add("selected");
@@ -3846,21 +3839,25 @@
       }
 
       /* =========================================================
-        CHUNK 5C — SELECT FIXTURE
-        ========================================================= */
+          CONSOLIDATED — SELECT FIXTURE
+          ========================================================= */
       async function selectFixture(fixture) {
 
           if (!fixture || !fixture.id) return;
 
-          const selectionId = ++planogramRequestSequence;
-
-          selectedFixture = fixture;
+          // Synchronize selected fixture references.
+          state.selectedFixture = fixture;
 
           state.selectedFixtureId = fixture.id;
-          // Update merchandise product cards.
+
+          // Invalidate previous planogram requests.
+          state.planogramRequestSequence++;
+
+          // Refresh merchandise cards.
           updateProductFixtureCards();
-          // Refresh floor fixture selection appearance.
-         if (state.floorData?.floor) {
+
+          // Refresh floor selection appearance.
+          if (state.floorData?.floor) {
 
               renderFloor(
                   state.floorData.floor,
@@ -3868,6 +3865,7 @@
               );
 
           }
+
           // Display fixture information.
           if (elements.fixtureDetails) {
 
@@ -3901,7 +3899,7 @@
                           <button
                               type="button"
                               id="deleteSelectedFixture"
-                              class="shrink-0 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100">
+                              class="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
 
                               Delete Fixture
 
@@ -3917,7 +3915,7 @@
                                   Position
                               </p>
 
-                              <p class="mt-1 text-sm font-semibold text-gray-900">
+                              <p class="mt-1 text-sm font-semibold">
                                   ${number(fixture.x).toFixed(1)} m,
                                   ${number(fixture.y).toFixed(1)} m
                               </p>
@@ -3930,7 +3928,7 @@
                                   Dimensions
                               </p>
 
-                              <p class="mt-1 text-sm font-semibold text-gray-900">
+                              <p class="mt-1 text-sm font-semibold">
                                   ${number(fixture.width).toFixed(1)} ×
                                   ${number(fixture.depth).toFixed(1)} m
                               </p>
@@ -3943,33 +3941,28 @@
 
               `;
 
-              $("deleteSelectedFixture")
-                  ?.addEventListener(
-                      "click",
-                      deleteSelectedFixture
-                  );
+              $("deleteSelectedFixture")?.addEventListener(
+                  "click",
+                  deleteSelectedFixture
+              );
 
           }
-          // Load the selected fixture planogram.
+
+          // Load selected fixture planogram.
           await loadPlanogram(fixture.id);
-          // Ignore stale selection completion.
-          if (selectionId !== planogramRequestSequence) {
-              return;
-          }
 
       }
-      /* ========================================================
-        CHUNK 5D — UPDATE PRODUCT FIXTURE CARDS
-        ======================================================== */
-
+      /* =========================================================
+      CONSOLIDATED — UPDATE PRODUCT FIXTURE CARDS
+      ========================================================= */
       function updateProductFixtureCards() {
 
           const container = elements.productResults;
 
           if (!container) return;
 
-          // Get the currently selected fixture from application state
-          const selectedFixture = state.selectedFixture;
+          const fixture =
+              state.selectedFixture || null;
 
           container.querySelectorAll(".product-card").forEach(card => {
 
@@ -3982,35 +3975,37 @@
               );
 
               if (fixtureName) {
-                  fixtureName.textContent = selectedFixture
-                      ? selectedFixture.name
+
+                  fixtureName.textContent = fixture
+                      ? fixture.name || "Selected Fixture"
                       : "No fixture selected";
+
               }
 
               if (addButton) {
 
-                  addButton.disabled = !selectedFixture;
+                  addButton.disabled = !fixture;
 
-                  addButton.title = selectedFixture
-                      ? `Add product to ${selectedFixture.name}`
+                  addButton.title = fixture
+                      ? `Add product to ${fixture.name || "selected fixture"}`
                       : "Select a floor fixture first";
 
               }
 
           });
-      }
 
+      }
       /* ========================================================
         CHUNK 5D — DELETE SELECTED FIXTURE
         ======================================================== */
       async function deleteSelectedFixture() {
 
-          if (!selectedFixture) {
+          if (!state.selectedFixture) {
               showMessage("Please select a fixture first.", false);
               return;
           }
 
-          const fixture = selectedFixture;
+          const fixture = state.selectedFixture;
 
           if (!confirm(
               `Delete fixture "${fixture.name}" and its planogram?`
@@ -4033,13 +4028,10 @@
                       method: "POST"
                   }
               );
-              // Clear selected fixture.
-              selectedFixture = null;
+              state.selectedFixture = null;
 
               state.selectedFixtureId = null;
               // Invalidate outstanding planogram requests.
-              planogramRequestSequence++;
-
               state.planogramRequestSequence++;
               // Reset fixture details.
               utils.loading(
@@ -4112,11 +4104,11 @@
               );
 
               // Clear selected fixture.
-              selectedFixture = null;
+              state.selectedFixture = null;
+
               state.selectedFixtureId = null;
 
               // Invalidate pending planogram requests.
-              planogramRequestSequence++;
               state.planogramRequestSequence++;
 
               // Reset fixture details.
@@ -4163,13 +4155,20 @@
           }
 
       }
-      /* ========================================================
+
+      /* =========================================================
         CHUNK 5E — EXPORT FLOOR PLAN
-        ======================================================== */
+        ========================================================= */
+
       async function exportFloor() {
 
           if (!state.floorId) {
-              utils.showMessage("Please select a floor first.", false);
+
+              showMessage(
+                  "Please select a floor first.",
+                  false
+              );
+
               return;
           }
 
@@ -4183,22 +4182,28 @@
           let downloadUrl = null;
 
           try {
-              // Request floor configuration.
-              if (!state.floorId) {
-                  utils.showMessage(
-                      "Please select a floor first.",
-                      false
-                  );
-                  return;
-              }
 
-              if (!data || !data.config) {
+              // Request floor export from Django.
+              const data = await api.get(
+                  utils.endpoint(
+                      urls.exportFloor,
+                      state.floorId
+                  ),
+                  {
+                      method: "POST"
+                  }
+              );
+
+              // Validate backend response.
+              if (!data || !data.success || !data.config) {
+
                   throw new Error(
+                      data?.error ||
                       "No floor configuration was returned."
                   );
               }
 
-              // Generate JSON export.
+              // Generate downloadable JSON.
               const blob = new Blob(
                   [
                       JSON.stringify(data.config, null, 2)
@@ -4215,7 +4220,8 @@
 
               link.href = downloadUrl;
 
-              link.download = `floor-${state.floorId}-plan.json`;
+              link.download =
+                  `floor-${state.floorId}-plan.json`;
 
               document.body.appendChild(link);
 
@@ -4224,7 +4230,8 @@
               link.remove();
 
               showMessage(
-                  data.message || "Floor plan exported successfully."
+                  data.message ||
+                  "Floor plan exported successfully."
               );
 
           } catch (error) {
@@ -4235,12 +4242,13 @@
               );
 
               showMessage(
-                  error.message || "Unable to export floor plan.",
+                  error.message ||
+                  "Unable to export floor plan.",
                   false
               );
 
           } finally {
-              // Release generated file URL.
+
               if (downloadUrl) {
                   URL.revokeObjectURL(downloadUrl);
               }
@@ -4253,6 +4261,7 @@
           }
 
       }
+
       /* ========================================================
         CHUNK 5F — CREATE FIXTURE
         ======================================================== */
@@ -4283,10 +4292,10 @@
           const fixture = {
               name: elements.fixtureName.value.trim(),
               type: elements.fixtureType.value,
-              x: number(elements.fixtureX.value, -1),
-              y: number(elements.fixtureY.value, -1),
-              width: number(elements.fixtureWidth.value, 0),
-              depth: number(elements.fixtureDepth.value, 0)
+              x: utils.number(elements.fixtureX.value, -1),
+              y: utils.number(elements.fixtureY.value, -1),
+              width: utils.number(elements.fixtureWidth.value, 0),
+              depth: utils.number(elements.fixtureDepth.value, 0)
           };
           // Validate fixture information.
           if (
@@ -4362,8 +4371,9 @@
           }
 
       }
+
       /* ========================================================
-        CHUNK 5F — INITIALIZE MERCHANDISE EVENTS
+        CONSOLIDATED — INITIALIZE MERCHANDISE EVENTS
         ======================================================== */
 
       let merchandiseEventsInitialized = false;
@@ -4373,30 +4383,26 @@
           if (merchandiseEventsInitialized) return;
 
           merchandiseEventsInitialized = true;
-          /* ----------------------------------------------------
-            FLOOR SELECTOR
-            ---------------------------------------------------- */
+
+          // Floor selector
           elements.floorSelector?.addEventListener(
               "change",
               loadFloor
           );
-          /* ----------------------------------------------------
-            CLEAR FLOOR
-            ---------------------------------------------------- */
+
+          // Clear floor
           elements.clearFloor?.addEventListener(
               "click",
               clearFloor
           );
-          /* ----------------------------------------------------
-            EXPORT FLOOR
-            ---------------------------------------------------- */
+
+          // Export floor
           elements.exportFloor?.addEventListener(
               "click",
               exportFloor
           );
-          /* ----------------------------------------------------
-            PRODUCT SEARCH
-            ---------------------------------------------------- */
+
+          // Product search
           elements.productSearch?.addEventListener(
               "input",
               event => {
@@ -4405,17 +4411,16 @@
 
                   searchTimeout = setTimeout(() => {
 
-                      loadProducts(
-                          event.target.value.trim()
-                      );
+                      state.search = event.target.value.trim();
+
+                      applyProductFilters();
 
                   }, 350);
 
               }
           );
-          /* ====================================================
-            PRODUCT CATEGORY FILTERS
-            ==================================================== */
+
+          // Product categories
           elements.productCategories?.addEventListener(
               "click",
               event => {
@@ -4426,26 +4431,33 @@
 
                   if (!button) return;
 
-                  // Update category and refresh filtered products.
-                  setActiveCategory(button.dataset.category);
+                  setActiveCategory(
+                      button.dataset.category
+                  );
 
               }
           );
-          /* ----------------------------------------------------
-            CREATE FIXTURE
-            ---------------------------------------------------- */
+
+          // Create fixture
           elements.fixtureForm?.addEventListener(
               "submit",
               createFixture
           );
 
+          console.log(
+              "Merchandise events initialized successfully."
+          );
       }
-      /* ========================================================
-        CHUNK 6A — LOAD PRODUCTS
-        ======================================================== */
+
+
+      /* =========================================================
+        CHUNK 2A — LOAD PRODUCTS
+        ========================================================= */
+
       state.requests.products = 0;
+
       async function loadProducts(search = "") {
-          console.log("LOADPRODUCTS VERSION B EXECUTED");
+
           const container = elements.productResults;
 
           if (!container) return;
@@ -4456,51 +4468,38 @@
 
           utils.loading(
               container,
-              "Loading all merchandise products..."
+              "Loading merchandise products..."
           );
 
           try {
-
-              // Load all products directly from DummyJSON.
-              // const response = await fetch(
-              //     "https://dummyjson.com/products?limit=0"
-              // );
-
-              console.log("STEP A: Starting DummyJSON request");
 
               const response = await fetch(
                   "https://dummyjson.com/products?limit=0"
               );
 
-              console.log("STEP B: HTTP response:", response.status);
+              if (!response.ok) {
+                  throw new Error(
+                      "Unable to load merchandise products."
+                  );
+              }
 
               const dummyJSONdata = await response.json();
 
-              console.log(
-                  "STEP C: Received product count:",
-                  dummyJSONdata.products?.length
-              );
-
-              console.log("STEP D: Current request:", requestId);
-              console.log("STEP E: Latest request:", state.requests.products);
-
-              if (!response.ok) {
-                  throw new Error("Unable to load DummyJSON products.");
-              }
-
-              // const data = await response.json();
-
+              // Ignore outdated requests.
               if (requestId !== state.requests.products) {
                   return;
               }
 
               if (!Array.isArray(dummyJSONdata.products)) {
-                  throw new Error("Invalid DummyJSON product response.");
+                  throw new Error(
+                      "Invalid merchandise product response."
+                  );
               }
 
-              // Store all DummyJSON products.
+              // Store original products.
               state.dummyProducts = dummyJSONdata.products;
 
+              // Normalize product information.
               state.products = dummyJSONdata.products.map(product => ({
                   ...product,
                   originalPrice: utils.number(product.price),
@@ -4510,20 +4509,14 @@
                   category: product.category || "Uncategorized"
               }));
 
-              console.log(
-                  "DUMMYJSON PRODUCTS LOADED:",
-                  state.products.length
-              );
-
-              // Synchronize product category.
+              // Initialize category.
               state.activeCategory ??= "all";
 
-              // Render categories and products.
+              // Render categories.
               renderProductCategories();
 
+              // Apply product filters.
               applyProductFilters();
-
-              console.log("DUMMYJSON PRODUCT RENDERING COMPLETED");
 
           } catch (error) {
 
@@ -4532,7 +4525,7 @@
               }
 
               console.error(
-                  "DummyJSON merchandise loading failed:",
+                  "Merchandise loading failed:",
                   error
               );
 
@@ -4542,13 +4535,16 @@
               );
 
           }
+
       }
 
-      /* ========================================================
-        CHUNK 6B — PRODUCT CATEGORY FILTERS
-        ======================================================== */
+
+      /* =========================================================
+        CHUNK 2B — RENDER PRODUCT CATEGORIES
+        ========================================================= */
+
       function renderProductCategories() {
-          console.log("PRODUCT CATEGORIES RENDERED");
+
           const container = elements.productCategories;
 
           if (!container) return;
@@ -4568,13 +4564,16 @@
 
           container.innerHTML = categories.map(category => {
 
-              const active = state.activeCategory === category;
+              const active =
+                  state.activeCategory === category;
 
               const label = category === "all"
                   ? "All Products"
                   : category
                       .replace(/-/g, " ")
-                      .replace(/\b\w/g, letter => letter.toUpperCase());
+                      .replace(/\b\w/g, letter =>
+                          letter.toUpperCase()
+                      );
 
               return `
                   <button
@@ -4596,25 +4595,66 @@
           }).join("");
 
       }
-      /* ========================================================
-        CHUNK 6B — APPLY PRODUCT FILTERS
-        ======================================================== */
-      function applyProductFilters() {
-          console.log("PRODUCT FILTERS APPLIED");
-          const filtered = state.activeCategory === "all"
-              ? state.products
-              : state.products.filter(
-                  product => product.category === state.activeCategory
-              );
 
-          console.log("FILTERED PRODUCTS:", filtered.length);
+
+      /* =========================================================
+        CHUNK 2C — SET ACTIVE CATEGORY
+        ========================================================= */
+
+      function setActiveCategory(category) {
+
+          state.activeCategory = category || "all";
+
+          renderProductCategories();
+
+          applyProductFilters();
+
+      }
+
+
+      /* =========================================================
+        CHUNK 2D — APPLY PRODUCT FILTERS
+        ========================================================= */
+
+      function applyProductFilters() {
+
+          const search = String(state.search || "")
+              .trim()
+              .toLowerCase();
+
+          const filtered = state.products.filter(product => {
+
+              const matchesCategory =
+                  state.activeCategory === "all" ||
+                  product.category === state.activeCategory;
+
+              const matchesSearch =
+                  !search ||
+                  [
+                      product.title,
+                      product.description,
+                      product.category,
+                      product.brand,
+                      product.sku
+                  ].some(value =>
+                      String(value || "")
+                          .toLowerCase()
+                          .includes(search)
+                  );
+
+              return matchesCategory && matchesSearch;
+
+          });
 
           renderProducts(filtered);
 
       }
-      /* ========================================================
-        CHUNK 6C — RENDER PRODUCTS
-        ======================================================== */
+
+
+      /* =========================================================
+        CHUNK 2E — RENDER PRODUCTS
+        ========================================================= */
+
       function renderProducts(items) {
 
           const container = elements.productResults;
@@ -4639,50 +4679,80 @@
           container.innerHTML = items
               .map(product => renderProductCard(product))
               .join("");
-          // Initialize delegated card events.
+
+          // Initialize delegated product-card events.
           initializeProductCardEvents();
-          // Refresh selected fixture information.
+
+          // Synchronize selected fixture information.
           updateProductFixtureCards();
 
       }
-      /* ========================================================
+
+      /* =========================================================
         CHUNK 6D — INITIALIZE APPLICATION
-        ======================================================== */
+        ========================================================= */
+
       async function initialize() {
 
           console.info(
               "AlwaysSmile Merchandise Planner initializing..."
           );
 
-          // Initialize event listeners.
+          // Initialize application events.
           initializeMerchandiseEvents();
 
+          // Initialize summary controls.
           initializeSummaryButtons();
 
           initializeSummaryEvents();
 
-          // Render existing saved merchandise.
+          // Display existing summary records.
           renderSummary();
 
-          // Load selected floor.
+          // Initial floor loading.
           if (
               elements.floorSelector &&
               elements.floorCanvas &&
               elements.floorSelector.value
           ) {
+
               await loadFloor();
+
+          } else if (elements.floorCanvas) {
+
+              utils.loading(
+                  elements.floorCanvas,
+                  "Please select a floor."
+              );
+
           }
 
-          // Load merchandise products.
+          // Initial Django merchandise loading.
           if (elements.productResults) {
+
               await loadProducts();
+
           }
 
           console.info(
-              "AlwaysSmile Merchandise Planner initialized."
+              "AlwaysSmile Merchandise Planner initialized successfully."
           );
 
       }
+
+      /* =========================================================
+        START APPLICATION
+        ========================================================= */
+
+      initialize().catch(error => {
+
+          console.error(
+              "Merchandise initialization failed:",
+              error
+          );
+
+      });
+
       /* ========================================================
         CHUNK 7B — CONSOLIDATED PLANOGRAM EVENTS
         ======================================================== */
@@ -4817,120 +4887,13 @@
           });
 
       }
-      /* ========================================================
-        CHUNK 7C — SYNCHRONIZE FIXTURE SELECTION
-        ======================================================== */
-      async function selectFixture(fixture) {
 
-          if (!fixture || !fixture.id) return;
-
-          selectedFixture = fixture;
-
-          state.selectedFixtureId = fixture.id;
-
-          // Invalidate previous planogram requests.
-          state.planogramRequestSequence++;
-
-          // Update merchandise cards.
-          updateProductFixtureCards();
-
-          // Refresh floor appearance.
-          if (state.floorData?.floor) {
-
-              renderFloor(
-                  state.floorData.floor,
-                  state.floorData.architectural?.features || []
-              );
-
-          }
-
-          // Render fixture details safely.
-          if (elements.fixtureDetails) {
-
-              const fixtureType =
-                  FIXTURES[fixture.fixture_type] ||
-                  FIXTURES[fixture.type] ||
-                  fixture.fixture_type ||
-                  fixture.type ||
-                  "Unspecified";
-
-              elements.fixtureDetails.innerHTML = `
-
-                  <div class="space-y-4">
-
-                      <div class="flex flex-wrap items-start justify-between gap-3">
-
-                          <div class="min-w-0">
-
-                              <h3 class="font-semibold text-gray-900">
-                                  ${escapeHTML(fixture.name || "Unnamed Fixture")}
-                              </h3>
-
-                              <p class="mt-1 text-xs text-gray-500">
-                                  ${escapeHTML(fixtureType)}
-                              </p>
-
-                          </div>
-
-                          <button
-                              type="button"
-                              id="deleteSelectedFixture"
-                              class="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
-
-                              Delete Fixture
-
-                          </button>
-
-                      </div>
-
-                      <div class="grid grid-cols-2 gap-3">
-
-                          <div class="rounded-lg bg-gray-50 p-3">
-
-                              <p class="text-xs text-gray-500">
-                                  Position
-                              </p>
-
-                              <p class="mt-1 text-sm font-semibold">
-                                  ${number(fixture.x).toFixed(1)} m,
-                                  ${number(fixture.y).toFixed(1)} m
-                              </p>
-
-                          </div>
-
-                          <div class="rounded-lg bg-gray-50 p-3">
-
-                              <p class="text-xs text-gray-500">
-                                  Dimensions
-                              </p>
-
-                              <p class="mt-1 text-sm font-semibold">
-                                  ${number(fixture.width).toFixed(1)} ×
-                                  ${number(fixture.depth).toFixed(1)} m
-                              </p>
-
-                          </div>
-
-                      </div>
-
-                  </div>
-
-              `;
-
-              $("deleteSelectedFixture")?.addEventListener(
-                  "click",
-                  deleteSelectedFixture
-              );
-
-          }
-
-          // Load selected fixture planogram.
-          await loadPlanogram(fixture.id);
-
-      }
-      /* ========================================================
+      /* =========================================================
         CHUNK 7D — SYNCHRONIZED PLANOGRAM LOADING
-        ======================================================== */
+        ========================================================= */
+
+      state.planogramRequestSequence ??= 0;
+
       async function loadPlanogram(fixtureId) {
 
           const container = elements.planogramContainer;
@@ -4947,19 +4910,24 @@
           try {
 
               const data = await api.get(
-                  utils.endpoint(urls.fixturePlanogram, fixtureId)
+                  utils.endpoint(
+                      urls.fixturePlanogram,
+                      fixtureId
+                  )
               );
 
-              // Ignore outdated responses.
+              // Ignore outdated requests.
               if (
                   requestId !== state.planogramRequestSequence ||
-                  String(state.selectedFixtureId) !== String(fixtureId)
+                  String(state.selectedFixture?.id) !== String(fixtureId)
               ) {
                   return;
               }
 
+              // Store current planogram.
               state.planogram = data;
 
+              // Render planogram.
               renderPlanogram(data);
 
               renderPlanogram2D(data);
@@ -4983,22 +4951,22 @@
           }
 
       }
-      /* ========================================================
+
+      /* =========================================================
         CHUNK 8B — CATEGORY STATE SYNCHRONIZATION
-        ======================================================== */
+        ========================================================= */
 
-        function setActiveCategory(category) {
+      function setActiveCategory(category) {
 
-            state.activeCategory = category || "all";
+          const validCategory = String(category || "all");
 
-            console.log(
-                "ACTIVE CATEGORY:",
-                state.activeCategory
-            );
+          state.activeCategory = validCategory;
 
-            applyProductFilters();
+          renderProductCategories();
 
-        }
+          applyProductFilters();
+
+      }
 
       /* ========================================================
         APPLICATION INITIALIZATION
