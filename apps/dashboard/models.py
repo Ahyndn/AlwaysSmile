@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models, transaction
 
 class Building(models.Model):
     name = models.CharField(max_length=150, default="AlwaysSmile")
@@ -112,6 +112,73 @@ class Fixture(models.Model):
 
     def __str__(self):
         return self.name
+
+class FixtureComponent(models.Model):
+    COMPONENT_TYPES = (
+        ("shelf", "Shelf"),
+        ("rail", "Hanging Rail"),
+        ("surface", "Display Surface"),
+        ("compartment", "Compartment"),
+    )
+
+    fixture = models.ForeignKey(
+        Fixture,
+        on_delete=models.CASCADE,
+        related_name="components",
+    )
+
+    name = models.CharField(max_length=100)
+
+    component_type = models.CharField(
+        max_length=20,
+        choices=COMPONENT_TYPES,
+    )
+
+    width = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+    )
+
+    depth = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+    )
+
+    height = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+    )
+
+    # Position within the fixture
+    position = models.PositiveIntegerField(default=0)
+
+    # Optional offsets for more accurate visual layouts
+    offset_x = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        default=0,
+    )
+
+    offset_y = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        default=0,
+    )
+
+    elevation = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        default=0,
+    )
+
+    # Additional fixture-specific configuration
+    settings = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return f"{self.fixture.name} - {self.name}"
 
 class SalesChannel(models.Model):
     CHANNEL_CHOICES = (
@@ -282,3 +349,55 @@ class PlanogramItem(models.Model):
 
     def __str__(self):
         return f"{self.product.title} x {self.quantity}"
+
+def get_fixture_components(fixture):
+    """Retrieve physical components for a fixture."""
+
+    validate_fixture(fixture)
+
+    return (
+        FixtureComponent.objects
+        .filter(fixture=fixture)
+        .order_by("position", "id")
+    )
+
+@transaction.atomic
+def delete_fixture_component(fixture, component_id):
+    """
+    Delete one physical component.
+
+    Legacy FixtureShelf and PlanogramItem records
+    are deliberately preserved.
+    """
+
+    validate_fixture(fixture)
+
+    if isinstance(component_id, bool):
+        raise ValidationError("Invalid component ID.")
+
+    try:
+        component_id = int(component_id)
+    except (TypeError, ValueError):
+        raise ValidationError("Invalid component ID.")
+
+    if component_id < 1:
+        raise ValidationError("Invalid component ID.")
+
+    try:
+        locked_fixture = Fixture.objects.select_for_update().get(
+            pk=fixture.pk
+        )
+
+        component = FixtureComponent.objects.select_for_update().get(
+            pk=component_id,
+            fixture=locked_fixture,
+        )
+
+    except (Fixture.DoesNotExist, FixtureComponent.DoesNotExist):
+        raise ValidationError(
+            "Component not found for this fixture."
+        )
+
+    component.delete()
+
+    return True

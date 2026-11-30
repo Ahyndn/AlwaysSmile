@@ -14,7 +14,6 @@ Responsibilities:
 """
 
 from decimal import Decimal, InvalidOperation
-
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Sum
@@ -245,23 +244,20 @@ def get_or_create_planogram(fixture):
     return planogram
 
 def get_fixture_planogram(fixture):
-    """Retrieve a fixture's planogram, creating one if necessary."""
+    """Retrieve an existing fixture planogram without creating one."""
 
     validate_fixture(fixture)
 
     if not Fixture.objects.filter(pk=fixture.pk).exists():
         raise ValidationError("Fixture no longer exists.")
 
-    planogram, created = Planogram.objects.get_or_create(
-        fixture_id=fixture.pk,
-    )
-
-    return planogram
+    return Planogram.objects.filter(
+        fixture_id=fixture.pk
+    ).first()
 
 # ============================================================
 # ADD PRODUCT TO FIXTURE
 # ============================================================
-
 
 @transaction.atomic
 def add_product_to_fixture(
@@ -290,17 +286,13 @@ def add_product_to_fixture(
 
     locked_fixture = get_locked_fixture(fixture)
 
-    # Accept either a MerchandiseProduct instance,
-    # its internal database PK, or its external ID.
     if isinstance(product, MerchandiseProduct):
-        product_id = product.pk
-
-        if product_id is None:
+        if product.pk is None:
             raise ValidationError(
                 "The product must be saved first."
             )
 
-        product_lookup = {"pk": product_id}
+        product_lookup = {"pk": product.pk}
 
     else:
         product_id = validate_positive_integer(
@@ -308,12 +300,14 @@ def add_product_to_fixture(
             "Product ID",
         )
 
-        # Preserve compatibility with external product IDs.
-        product_lookup = {"external_id": product_id}
+        product_lookup = {
+            "external_id": product_id
+        }
 
     try:
         locked_product = (
             MerchandiseProduct.objects
+            .select_for_update()
             .prefetch_related("sales_channels")
             .get(**product_lookup)
         )
@@ -331,22 +325,33 @@ def add_product_to_fixture(
 
     planogram = get_or_create_planogram(locked_fixture)
 
-    existing_item = (
+    existing_items = list(
         PlanogramItem.objects
         .select_for_update()
         .filter(
             planogram=planogram,
             product=locked_product,
         )
-        .first()
+        .order_by("id")
     )
 
-    if existing_item:
+    if existing_items:
+
+        # Reuse the existing allocation.
+        existing_item = existing_items[0]
+
         existing_item.quantity = quantity
         existing_item.facings = facings
 
+        # IMPORTANT:
+        # Do not modify existing_item.shelf.
+        # Preserve its current shelf assignment.
+
         existing_item.save(
-            update_fields=["quantity", "facings"]
+            update_fields=[
+                "quantity",
+                "facings",
+            ]
         )
 
         return existing_item
@@ -668,6 +673,7 @@ def serialize_planogram_item(item):
         "quantity": item.quantity,
         "facings": item.facings,
         "position": item.position,
+        "shelf_id": item.shelf_id,
 
         # Sales channels
         "sales_channels": sales_channels,
@@ -687,7 +693,7 @@ def serialize_planogram_item(item):
 # ============================================================
 
 def serialize_fixture(fixture):
-    """Serialize fixture information and its planogram contents."""
+    """Serialize fixture geometry, components and planogram contents."""
 
     validate_fixture(fixture)
 
@@ -695,20 +701,23 @@ def serialize_fixture(fixture):
         persisted_fixture = (
             Fixture.objects
             .select_related("floor")
+            .prefetch_related(
+                "components",
+                "shelves",
+                "planogram__items__product",
+            )
             .get(pk=fixture.pk)
         )
+
     except Fixture.DoesNotExist:
         raise ValidationError(
             "Fixture no longer exists."
         )
 
-    planogram = (
-        Planogram.objects
-        .filter(fixture_id=persisted_fixture.pk)
-        .prefetch_related(
-            "items__product__sales_channels"
-        )
-        .first()
+    planogram = getattr(
+        persisted_fixture,
+        "planogram",
+        None,
     )
 
     serialized_items = []
@@ -719,24 +728,15 @@ def serialize_fixture(fixture):
             for item in planogram.items.all()
         ]
 
-    return {
-        "id": persisted_fixture.pk,
-        "name": persisted_fixture.name,
+    from apps.dashboard.planogram.fixture_service import (
+        serialize_fixture_geometry,
+    )
 
-        "type": persisted_fixture.fixture_type,
-        "fixture_type": persisted_fixture.fixture_type,
-        "room_id": persisted_fixture.room_id,
-        "floor_id": persisted_fixture.floor_id,
+    result = serialize_fixture_geometry(persisted_fixture)
 
-        "x": str(persisted_fixture.x),
-        "y": str(persisted_fixture.y),
-        "width": str(persisted_fixture.width),
-        "depth": str(persisted_fixture.depth),
+    result["planogram"] = serialized_items
 
-        "color": persisted_fixture.color,
-
-        "planogram": serialized_items,
-    }
+    return result
 
 
 # ============================================================

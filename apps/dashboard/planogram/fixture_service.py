@@ -19,10 +19,19 @@ Business validation belongs in validators.py.
 Planogram product management belongs in planogram_service.py.
 """
 
+from decimal import Decimal, InvalidOperation
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from apps.dashboard.models import Fixture, Floor
+from apps.dashboard.models import (
+    Fixture,
+    Floor,
+    FixtureComponent,
+    FixtureShelf,
+    PlanogramItem,
+)
+
 from apps.dashboard.planogram.validators import (
     validate_fixture_data,
     validate_fixture_placement,
@@ -42,6 +51,94 @@ ALLOWED_FIXTURE_FIELDS = {
     "color",
 }
 
+ALLOWED_COMPONENT_FIELDS = {
+    "name",
+    "type",
+    "width",
+    "depth",
+    "height",
+    "position",
+    "offset_x",
+    "offset_y",
+    "elevation",
+    "settings",
+}
+
+ALLOWED_COMPONENT_TYPES = {
+    "shelf",
+    "rail",
+    "surface",
+    "compartment",
+}
+
+FIXTURE_DEFAULTS = {
+    "shelf": {
+        "width": "1.20",
+        "depth": "0.80",
+        "components": [
+            {
+                "name": "Shelf 1",
+                "type": "shelf",
+                "height": "0.30",
+            },
+            {
+                "name": "Shelf 2",
+                "type": "shelf",
+                "height": "0.30",
+            },
+            {
+                "name": "Shelf 3",
+                "type": "shelf",
+                "height": "0.30",
+            },
+        ],
+    },
+    "rack": {
+        "width": "1.20",
+        "depth": "0.80",
+        "components": [
+            {
+                "name": "Hanging Rail 1",
+                "type": "rail",
+                "height": "0.05",
+                "elevation": "1.50",
+            },
+        ],
+    },
+    "table": {
+        "width": "1.20",
+        "depth": "0.80",
+        "components": [
+            {
+                "name": "Display Surface",
+                "type": "surface",
+                "height": "0.10",
+            },
+        ],
+    },
+    "cabinet": {
+        "width": "1.20",
+        "depth": "0.80",
+        "components": [
+            {
+                "name": "Shelf 1",
+                "type": "shelf",
+                "height": "0.30",
+            },
+        ],
+    },
+    "island": {
+        "width": "1.50",
+        "depth": "1.20",
+        "components": [
+            {
+                "name": "Display Surface",
+                "type": "surface",
+                "height": "0.10",
+            },
+        ],
+    },
+}
 
 # ============================================================
 # GENERAL VALIDATION
@@ -72,24 +169,173 @@ def validate_fixture(fixture):
     return fixture
 
 
-def validate_service_data(data):
-    """Validate the structure and supported fields of fixture data."""
+def validate_service_data(data, allow_components=False):
+    """
+    Validate fixture request fields.
+
+    Components are accepted only when explicitly enabled.
+    """
 
     if not isinstance(data, dict):
-        raise ValidationError("Fixture data must be an object.")
+        raise ValidationError(
+            "Fixture data must be an object."
+        )
 
     if not all(isinstance(field, str) for field in data):
-        raise ValidationError("Fixture field names must be strings.")
+        raise ValidationError(
+            "Fixture field names must be strings."
+        )
 
-    unexpected = set(data) - ALLOWED_FIXTURE_FIELDS
+    allowed_fields = set(ALLOWED_FIXTURE_FIELDS)
+
+    if allow_components:
+        allowed_fields.add("components")
+
+    unexpected = set(data) - allowed_fields
 
     if unexpected:
         raise ValidationError(
-            f"Unsupported fixture fields: {', '.join(sorted(unexpected))}."
+            "Unsupported fixture fields: "
+            + ", ".join(sorted(unexpected))
         )
 
     return data
 
+
+def validate_component_data(data, position=None):
+    """
+    Validate and normalize one fixture component.
+    """
+
+    if not isinstance(data, dict):
+        raise ValidationError(
+            "Each component must be an object."
+        )
+
+    unexpected = set(data) - ALLOWED_COMPONENT_FIELDS - {"id"}
+
+    if unexpected:
+        raise ValidationError(
+            f"Unsupported component fields: "
+            f"{', '.join(sorted(unexpected))}."
+        )
+
+    name = str(data.get("name", "")).strip()
+
+    if not name or len(name) > 100:
+        raise ValidationError(
+            "Component name is required and must not exceed 100 characters."
+        )
+
+    component_type = data.get("type")
+
+    if component_type not in ALLOWED_COMPONENT_TYPES:
+        raise ValidationError(
+            "Invalid fixture component type."
+        )
+
+    def decimal_value(field, default="0"):
+        try:
+            value = Decimal(str(data.get(field, default)))
+
+            if not value.is_finite() or value < 0:
+                raise ValueError
+
+            return value.quantize(Decimal("0.01"))
+
+        except (InvalidOperation, ValueError, TypeError):
+            raise ValidationError(
+                f"Invalid component {field}."
+            )
+
+    try:
+        component_position = (
+            position
+            if position is not None
+            else int(data.get("position", 0))
+        )
+
+        if isinstance(component_position, bool):
+            raise ValueError
+
+        if component_position < 0:
+            raise ValueError
+
+    except (ValueError, TypeError):
+        raise ValidationError(
+            "Component position must be a non-negative integer."
+        )
+
+    settings = data.get("settings", {})
+
+    if not isinstance(settings, dict):
+        raise ValidationError(
+            "Component settings must be an object."
+        )
+
+    normalized = {
+        "name": name,
+        "component_type": component_type,
+        "width": decimal_value("width"),
+        "depth": decimal_value("depth"),
+        "height": decimal_value("height"),
+        "position": component_position,
+        "offset_x": decimal_value("offset_x"),
+        "offset_y": decimal_value("offset_y"),
+        "elevation": decimal_value("elevation"),
+        "settings": settings,
+    }
+
+    if normalized["width"] <= 0:
+        raise ValidationError(
+            "Component width must be greater than zero."
+        )
+
+    if normalized["depth"] <= 0:
+        raise ValidationError(
+            "Component depth must be greater than zero."
+        )
+
+    if normalized["height"] <= 0:
+        raise ValidationError(
+            "Component height must be greater than zero."
+        )
+
+    for field in ("offset_x", "offset_y"):
+        if normalized[field] > Decimal("10000"):
+            raise ValidationError(
+                f"Component {field} is too large."
+            )
+
+    return normalized
+
+def component_decimal(value, field_name, allow_zero=False):
+    """Validate a component measurement."""
+
+    try:
+        value = Decimal(str(value))
+
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValidationError(
+            f"Invalid component {field_name}."
+        )
+
+    if not value.is_finite():
+        raise ValidationError(
+            f"Component {field_name} must be finite."
+        )
+
+    if value < 0 or (value == 0 and not allow_zero):
+        raise ValidationError(
+            f"Component {field_name} must be positive."
+        )
+
+    if value > Decimal("99999.99"):
+        raise ValidationError(
+            f"Component {field_name} is too large."
+        )
+
+    return value.quantize(Decimal("0.01"))
 
 def convert_validation_error(function, *args, **kwargs):
     """
@@ -157,16 +403,63 @@ def validate_placement(
 # ============================================================
 
 
+
 @transaction.atomic
 def create_fixture(floor, data):
-    """Create a validated fixture on a selected floor."""
+    """
+    Create a validated fixture with configurable components.
+
+    Components are universal and support:
+    - Shelves
+    - Hanging rails
+    - Display surfaces
+    - Compartments
+
+    Default components can be overridden by the caller.
+    """
 
     validate_floor(floor)
-    validate_service_data(data)
 
+    if not isinstance(data, dict):
+        raise ValidationError("Fixture data must be an object.")
+
+    # Extract component configuration separately.
+    fixture_data = data.copy()
+    supplied_components = fixture_data.pop("components", None)
+
+    validate_service_data(fixture_data)
+
+    fixture_type = fixture_data.get("fixture_type", "shelf")
+
+    # Apply fixture defaults.
+    defaults = FIXTURE_DEFAULTS.get(fixture_type)
+
+    if defaults is None:
+        raise ValidationError("Unsupported fixture type.")
+
+    fixture_data.setdefault("fixture_type", fixture_type)
+    fixture_data.setdefault("width", defaults["width"])
+    fixture_data.setdefault("depth", defaults["depth"])
+
+    # Use supplied components when provided.
+    # Otherwise use the fixture-type defaults.
+    raw_components = (
+        supplied_components
+        if supplied_components is not None
+        else defaults["components"]
+    )
+
+    # Validate fixture properties.
     validated = convert_validation_error(
         validate_fixture_data,
-        data,
+        fixture_data,
+    )
+
+    # Validate component configuration.
+    components = validate_fixture_components(
+        raw_components,
+        validated["width"],
+        validated["depth"],
     )
 
     try:
@@ -181,7 +474,8 @@ def create_fixture(floor, data):
         validated,
     )
 
-    return Fixture.objects.create(
+    # Create fixture.
+    fixture = Fixture.objects.create(
         floor=locked_floor,
         room=placement["room"],
         name=validated["name"],
@@ -191,6 +485,73 @@ def create_fixture(floor, data):
         width=placement["width"],
         depth=placement["depth"],
         color=validated["color"],
+    )
+
+    # Create universal fixture components.
+    FixtureComponent.objects.bulk_create([
+        FixtureComponent(
+            fixture=fixture,
+            **component,
+        )
+        for component in components
+    ])
+
+    # Maintain compatibility with existing shelf assignments.
+    FixtureShelf.objects.bulk_create([
+        FixtureShelf(
+            fixture=fixture,
+            name=component["name"],
+            width=component["width"],
+            depth=component["depth"],
+            height=component["height"],
+            position=component["position"],
+        )
+        for component in components
+        if component["component_type"] == "shelf"
+    ])
+
+    return fixture
+
+def create_default_fixture_components(fixture):
+    """
+    Create default physical components for a fixture.
+
+    Existing components are preserved.
+    """
+
+    validate_fixture(fixture)
+
+    if fixture.components.exists():
+        return list(fixture.components.all())
+
+    defaults = FIXTURE_DEFAULTS.get(
+        fixture.fixture_type,
+        {},
+    )
+
+    components = []
+
+    for position, component_data in enumerate(
+        defaults.get("components", [])
+    ):
+
+        normalized = validate_component_data(
+            component_data,
+            position=position,
+        )
+
+        components.append(
+            FixtureComponent(
+                fixture=fixture,
+                **normalized,
+            )
+        )
+
+    if components:
+        FixtureComponent.objects.bulk_create(components)
+
+    return list(
+        fixture.components.all()
     )
 
 
@@ -328,6 +689,233 @@ def update_fixture(fixture, data):
 
     return locked_fixture
 
+@transaction.atomic
+def validate_fixture_components(
+    components,
+    fixture_width,
+    fixture_depth,
+):
+    """Validate and normalize components during fixture creation."""
+
+    if not isinstance(components, list):
+        raise ValidationError("Components must be a list.")
+
+    if len(components) > 50:
+        raise ValidationError(
+            "A fixture cannot have more than 50 components."
+        )
+
+    validated = []
+
+    for index, component in enumerate(components):
+
+        if not isinstance(component, dict):
+            raise ValidationError(
+                f"Component {index + 1} must be an object."
+            )
+
+        unexpected = set(component) - ALLOWED_COMPONENT_FIELDS
+
+        if unexpected:
+            raise ValidationError(
+                "Unsupported component fields: "
+                + ", ".join(sorted(unexpected))
+            )
+
+        normalized = validate_component_data(
+            {
+                **component,
+                "width": component.get("width", fixture_width),
+                "depth": component.get("depth", fixture_depth),
+            },
+            position=index,
+        )
+
+        validated.append(normalized)
+
+    return validated
+
+def validate_component_configuration(components, fixture):
+    """Validate component updates and preserve existing component IDs."""
+
+    if not isinstance(components, list):
+        raise ValidationError("Components must be a list.")
+
+    if len(components) > 50:
+        raise ValidationError(
+            "A fixture cannot have more than 50 components."
+        )
+
+    existing_ids = set(
+        FixtureComponent.objects.filter(
+            fixture=fixture
+        ).values_list("id", flat=True)
+    )
+
+    submitted_ids = set()
+    validated = []
+
+    for index, component in enumerate(components):
+
+        if not isinstance(component, dict):
+            raise ValidationError(
+                f"Component {index + 1} must be an object."
+            )
+
+        component_id = component.get("id")
+
+        if component_id is not None:
+
+            if isinstance(component_id, bool):
+                raise ValidationError("Invalid component ID.")
+
+            try:
+                component_id = int(component_id)
+            except (TypeError, ValueError):
+                raise ValidationError("Invalid component ID.")
+
+            if (
+                component_id not in existing_ids
+                or component_id in submitted_ids
+            ):
+                raise ValidationError(
+                    "Component does not belong to this fixture "
+                    "or was submitted more than once."
+                )
+
+            submitted_ids.add(component_id)
+
+        component_data = {
+            key: value
+            for key, value in component.items()
+            if key != "id"
+        }
+
+        normalized = validate_component_data(
+            component_data,
+            position=index,
+        )
+
+        normalized["id"] = component_id
+
+        validated.append(normalized)
+
+    return validated
+
+@transaction.atomic
+def update_fixture_components(fixture, components):
+    """
+    Update physical fixture components.
+
+    Existing component IDs are preserved.
+    New components are created.
+    Omitted components are removed.
+
+    Legacy shelf assignments are maintained.
+    """
+
+    validate_fixture(fixture)
+
+    try:
+        locked_floor = Floor.objects.select_for_update().get(
+            pk=fixture.floor_id
+        )
+
+        locked_fixture = Fixture.objects.select_for_update().get(
+            pk=fixture.pk,
+            floor=locked_floor,
+        )
+
+    except (Floor.DoesNotExist, Fixture.DoesNotExist):
+        raise ValidationError(
+            "Fixture or its floor no longer exists."
+        )
+
+    validated = validate_component_configuration(
+        components,
+        locked_fixture,
+    )
+
+    existing = {
+        component.pk: component
+        for component in FixtureComponent.objects.select_for_update().filter(
+            fixture=locked_fixture
+        )
+    }
+
+    submitted_ids = set()
+
+    for component_data in validated:
+
+        component_id = component_data.pop("id", None)
+
+        if component_id is None:
+
+            component = FixtureComponent.objects.create(
+                fixture=locked_fixture,
+                **component_data,
+            )
+
+        else:
+
+            component = existing[component_id]
+
+            for field, value in component_data.items():
+                setattr(component, field, value)
+
+            component.save()
+
+            submitted_ids.add(component_id)
+
+    # Identify components removed by the submitted configuration.
+    removed_ids = set(existing) - submitted_ids
+
+    if removed_ids:
+
+        removed_components = [
+            existing[component_id]
+            for component_id in removed_ids
+        ]
+
+        removed_shelf_ids = []
+
+        for component in removed_components:
+
+            if component.component_type != "shelf":
+                continue
+
+            legacy_shelf = FixtureShelf.objects.filter(
+                fixture=locked_fixture,
+                name=component.name,
+            ).first()
+
+            if legacy_shelf:
+                removed_shelf_ids.append(legacy_shelf.pk)
+
+        # Never silently remove shelves containing assigned products.
+        if PlanogramItem.objects.filter(
+            shelf_id__in=removed_shelf_ids
+        ).exists():
+
+            raise ValidationError(
+                "Cannot remove components with assigned products. "
+                "Reassign products before removing these components."
+            )
+
+        FixtureShelf.objects.filter(
+            pk__in=removed_shelf_ids
+        ).delete()
+
+        FixtureComponent.objects.filter(
+            fixture=locked_fixture,
+            pk__in=removed_ids,
+        ).delete()
+
+    return list(
+        FixtureComponent.objects.filter(
+            fixture=locked_fixture
+        ).order_by("position", "id")
+    )
 
 # ============================================================
 # MOVE FIXTURE
@@ -430,7 +1018,6 @@ def clear_floor_fixtures(floor):
 # SERIALIZE FIXTURE GEOMETRY
 # ============================================================
 
-
 def serialize_fixture_geometry(fixture):
     """Return JSON-compatible fixture geometry."""
 
@@ -448,8 +1035,31 @@ def serialize_fixture_geometry(fixture):
         "width": str(fixture.width),
         "depth": str(fixture.depth),
         "color": fixture.color,
+        "components": serialize_fixture_components(fixture),
     }
 
+def serialize_fixture_components(fixture):
+    """Serialize all physical components of a fixture."""
+
+    return [
+        {
+            "id": component.id,
+            "name": component.name,
+            "type": component.component_type,
+            "component_type": component.component_type,
+            "width": str(component.width),
+            "depth": str(component.depth),
+            "height": str(component.height),
+            "position": component.position,
+            "offset_x": str(component.offset_x),
+            "offset_y": str(component.offset_y),
+            "elevation": str(component.elevation),
+            "settings": component.settings,
+        }
+        for component in fixture.components.all().order_by(
+            "position", "id"
+        )
+    ]
 
 # ============================================================
 # SERIALIZE COMPLETE FIXTURE

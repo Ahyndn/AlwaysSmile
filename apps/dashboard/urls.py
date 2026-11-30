@@ -114,4 +114,27 @@ urlpatterns = [
         planogram_views.reorder_fixture_products,
         name="reorder_fixture_products",
     ),
+    # ============================================================
+    # FIXTURE COMPONENT MANAGEMENT
+    # ============================================================
+    path(
+        "planogram/fixture/<int:fixture_id>/components/",
+        planogram_views.fixture_components,
+        name="fixture_components",
+    ),
+    path(
+        "planogram/fixture/<int:fixture_id>/components/add/",
+        planogram_views.add_fixture_component,
+        name="add_fixture_component",
+    ),
+    path(
+        "planogram/fixture/<int:fixture_id>/components/<int:component_id>/update/",
+        planogram_views.update_fixture_component,
+        name="update_fixture_component",
+    ),
+    path(
+        "planogram/fixture/<int:fixture_id>/components/<int:component_id>/delete/",
+        planogram_views.delete_fixture_component,
+        name="delete_fixture_component",
+    ),
 ]

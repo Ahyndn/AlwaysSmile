@@ -1466,8 +1466,6 @@ def merchandise(request):
         context,
     )
 
-
-
 def merchandise_floor_data(request, floor_id):
 
     floor = get_object_or_404(
@@ -1486,9 +1484,6 @@ def merchandise_floor_data(request, floor_id):
         "fixtures": floor_plan["fixtures"],
         "architectural": floor_plan["illustration"],
     })
-
-
-
 
 @require_GET
 def merchandise_products(request):
