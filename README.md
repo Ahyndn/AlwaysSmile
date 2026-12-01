@@ -52,6 +52,27 @@ Hope to launch completed version (not sure if it's possible to finish, from the 
 
 Only the essential is built; can be modified to scale; possibly become an AI-backed technology.
 
+# Developer Message - Features Update (Remaining time to finish and Present All Project Status: ~48 hrs allowed)
+Even with **two AIs (GPT-6 & duckduckai (GPT-6))** [see references], the project has reach a critical stage where the main branch has become something that cannot be used and hence, a recovery branch has been started to finish this project.
+
+The project tech stack currently: tailwindcss, django, renovation, numpy, pandas, plotly.js, plotly, dummyJSON, hyperUI, vanilla js, and css [see references].
+
+Remains:
+1. The project final state has to be presented regardless of level of completion.
+
+2. Only thing left: one page with 2 over-arching features. The merchandise planogram integration is partially complete and the price planning tool status is completely unknown.
+
+The tech stack for these two features alone was only:
+Django, vanilla js, css, tailwindcss, dummyJSON API, little SQlite, and renovation [see references].
+
+### This has been very unusual experience where with this tech stack for only 1 page with 2 AIs [see references], it has reached this stage.
+
+3. The project directory is confusing and messy. Any/general speculation is welcome.
+
+### ~48 hrs, all the final features of the project will be presented and no extensions allowed for this project; For now, please speculate only; this has become extremely unstable.
+
+### ~72 hrs, the project will have the completed README.md, references and licenses.
+
 ## Installation and Usage
 
 Installation instructions, environment configuration, database setup, and application usage documentation will be provided in the finalized README.
