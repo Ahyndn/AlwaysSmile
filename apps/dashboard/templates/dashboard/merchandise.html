@@ -492,21 +492,34 @@ Merchandise | AlwaysSmile
 
 {% block extra_js %}
 <script>
+
 window.MERCHANDISE_URLS = {
+
+    // MERCHANDISE
     floor: "{% url 'dashboard:merchandise_floor_data' 999999 %}",
     products: "{% url 'dashboard:merchandise_products' %}",
-    fixturePlanogram: "{% url 'dashboard:fixture_planogram_data' 999999 %}",
-
-    updateFixtureProduct: "{% url 'dashboard:update_fixture_product' 999999 888888 %}",
 
     addFixture: "{% url 'dashboard:merchandise_add_fixture' 999999 %}",
     deleteFixture: "{% url 'dashboard:merchandise_delete_fixture' 999999 %}",
     clearFloor: "{% url 'dashboard:merchandise_clear_floor' 999999 %}",
+
     addItem: "{% url 'dashboard:merchandise_add_planogram_item' 999999 %}",
     deleteItem: "{% url 'dashboard:merchandise_delete_planogram_item' 999999 %}",
-    exportFloor: "{% url 'dashboard:merchandise_export_floor' 999999 %}"
+
+    exportFloor: "{% url 'dashboard:merchandise_export_floor' 999999 %}",
+
+    // PLANOGRAM
+    fixturePlanogram: "{% url 'dashboard:fixture_planogram_data' 999999 %}",
+
+    updateFixtureProduct: "{% url 'dashboard:update_fixture_product' 999999 888888 %}",
+
+    removeFixtureProduct: "{% url 'dashboard:remove_fixture_product' 999999 888888 %}",
+
+    reorderFixtureProducts: "{% url 'dashboard:reorder_fixture_products' 999999 %}"
+
 };
+
 </script>
 
-<script src="{% static 'js/merchandise.js' %}?v=16"></script>
+<script src="{% static 'js/merchandise.old2.js' %}"></script>
 {% endblock extra_js %}

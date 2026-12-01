@@ -167,12 +167,17 @@ def add_fixture_product(request, fixture_id):
 # REMOVE PRODUCT FROM FIXTURE
 # ============================================================
 
+
 @require_POST
 def remove_fixture_product(request, fixture_id, item_id):
+
     fixture = get_fixture_or_404(fixture_id)
+    ajax = is_ajax_request(request)
 
     item = get_object_or_404(
-        PlanogramItem.objects.select_related("product", "planogram"),
+        PlanogramItem.objects.select_related(
+            "product", "planogram"
+        ),
         pk=item_id,
         planogram__fixture=fixture,
     )
@@ -180,16 +185,48 @@ def remove_fixture_product(request, fixture_id, item_id):
     product_name = item.product.title
 
     try:
+
         if remove_planogram_item(item):
-            messages.success(request, f"{product_name} removed from {fixture.name}.")
+
+            message = (
+                f"{product_name} removed from {fixture.name}."
+            )
+
+            if ajax:
+                return JsonResponse({
+                    "success": True,
+                    "item_id": item_id,
+                    "message": message,
+                })
+
+            messages.success(request, message)
+
         else:
-            messages.warning(request, "The product was already removed.")
+
+            message = "The product was already removed."
+
+            if ajax:
+                return JsonResponse({
+                    "success": True,
+                    "message": message,
+                })
+
+            messages.warning(request, message)
 
     except ValidationError as exc:
+
+        if ajax:
+            return JsonResponse({
+                "success": False,
+                "error": str(exc),
+            }, status=400)
+
         messages.error(request, str(exc))
 
-    return redirect("fixture_planogram", fixture_id=fixture.id)
-
+    return redirect(
+        "fixture_planogram",
+        fixture_id=fixture.id
+    )
 
 # ============================================================
 # UPDATE PRODUCT QUANTITY, FACINGS AND SHELF

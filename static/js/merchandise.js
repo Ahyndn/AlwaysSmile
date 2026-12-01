@@ -90,11 +90,8 @@
         fixtures: [],
 
         selectedFixtureId: null,
-        selectedFixture: null,
 
         products: [],
-        dummyProducts: [],
-        dummyProductsPromise: null,
 
         categories: [],
         activeCategory: "all",
@@ -543,118 +540,16 @@
     window.__ALWAYSSMILE_MERCHANDISE_INITIALIZED__ = true;
 
     /* ========================================================
-       CHUNK 2 CONTINUES BELOW
-       ======================================================== */
-    /* ========================================================
-       9. DUMMYJSON PRODUCT ENRICHMENT
-       ======================================================== */
-
-    async function loadDummyJSON() {
-        try {
-            const response = await fetch(
-                "https://dummyjson.com/products?limit=0"
-            );
-
-            if (!response.ok) {
-                throw new Error(
-                    "DummyJSON product request failed."
-                );
-            }
-
-            const data = await response.json();
-
-            state.dummyProducts = Array.isArray(dummyJSONdata.products)
-                ? dummyJSONdata.products
-                : [];
-
-            return state.dummyProducts;
-
-        } catch (error) {
-            console.warn(
-                "DummyJSON enrichment unavailable. Using catalogue data.",
-                error
-            );
-
-            state.dummyProducts = [];
-
-            return [];
-        }
-    }
-
-    /* ========================================================
-       10. PRODUCT ENRICHMENT
-       ======================================================== */
-
+   10. PRODUCT ENRICHMENT — DJANGO ONLY
+   ======================================================== */
     function enrichProduct(product) {
-        const matching = state.dummyProducts.find(
-            item => String(item.id) === String(product.id)
-        );
-
-        if (!matching) {
-            return normalizeProduct(product);
-        }
-
-        const prefer = (primary, fallback) =>
-            primary !== null &&
-            primary !== undefined &&
-            primary !== ""
-                ? primary
-                : fallback;
-
-        return normalizeProduct({
-            ...product,
-
-            rating: prefer(
-                product.rating,
-                matching.rating
-            ),
-
-            price: prefer(
-                product.price,
-                matching.price
-            ),
-
-            discountPercentage: prefer(
-                product.discountPercentage,
-                matching.discountPercentage
-            ),
-
-            stock: prefer(
-                product.stock,
-                matching.stock
-            ),
-
-            weight: prefer(
-                product.weight,
-                matching.weight
-            ),
-
-            dimensions: prefer(
-                product.dimensions,
-                matching.dimensions
-            ),
-
-            thumbnail: prefer(
-                product.thumbnail,
-                matching.thumbnail
-            ),
-
-            images: product.images?.length
-                ? product.images
-                : matching.images,
-
-            category: prefer(
-                product.category,
-                matching.category
-            )
-        });
+        return normalizeProduct(product);
     }
-
     /* =========================================================
       CHUNK 2A — LOAD PRODUCTS FROM DJANGO
       ========================================================= */
 
-    state.requests.products ??= 0;
+    state.requests.products = 0;
 
     async function loadProducts(search = "") {
 
@@ -664,7 +559,7 @@
 
         const requestId = ++state.requests.products;
 
-        state.search = String(search).trim();
+        state.search = search.trim();
 
         utils.loading(
             container,
@@ -673,92 +568,70 @@
 
         try {
 
-            // Build Django products endpoint.
-            const endpoint = utils.endpoint(urls.products);
-
-            const query = new URLSearchParams();
+            const params = new URLSearchParams();
 
             if (state.search) {
-                query.set("search", state.search);
+                params.set("search", state.search);
             }
 
-            const requestUrl = query.toString()
-                ? `${endpoint}?${query.toString()}`
-                : endpoint;
+            const query = params.toString();
 
-            // Retrieve products from Django.
-            const data = await api.get(requestUrl);
+            const data = await api.get(
+                `/merchandise/products/${query ? `?${query}` : ""}`
+            );
 
             // Ignore outdated requests.
             if (requestId !== state.requests.products) {
                 return;
             }
 
-            if (!data || !Array.isArray(data.products)) {
+            if (!Array.isArray(data?.products)) {
                 throw new Error(
                     "Invalid merchandise product response."
                 );
             }
 
-            // Preserve original Django response.
-            state.djangoProducts = data.products;
-
-            // Normalize Django products for the frontend.
+            // Normalize Django database products.
             state.products = data.products.map(product => {
 
                 const price = utils.number(product.price);
 
                 return {
-
                     ...product,
 
                     id: product.id,
-
-                    title: product.title || "Unnamed Product",
-
-                    description: product.description || "",
-
-                    brand: product.brand || "",
-
-                    category: product.category || "Uncategorized",
-
-                    sku: product.sku || "",
-
-                    barcode: product.barcode || "",
 
                     originalPrice: price,
 
                     sellingPrice: price,
 
-                    discountedPrice: price,
+                    sku: product.sku || "",
 
-                    discountPercentage: 0,
+                    barcode: product.barcode || "",
 
-                    rating: utils.number(product.rating),
+                    category: product.category || "Uncategorized",
 
-                    stock: utils.number(product.stock),
+                    brand: product.brand || "",
 
-                    weight: utils.number(product.weight),
+                    stock: Number(product.stock) || 0,
 
-                    width: utils.number(product.width),
+                    thumbnail: product.thumbnail || "",
 
-                    height: utils.number(product.height),
+                    weight: Number(product.weight) || 0,
 
-                    depth: utils.number(product.depth),
+                    width: Number(product.width) || 0,
 
-                    thumbnail: product.thumbnail || ""
+                    height: Number(product.height) || 0,
 
+                    depth: Number(product.depth) || 0
                 };
 
             });
 
-            // Initialize category state.
             state.activeCategory ??= "all";
 
-            // Render categories.
             renderProductCategories();
 
-            // Apply category filtering.
             applyProductFilters();
 
         } catch (error) {
@@ -768,7 +641,7 @@
             }
 
             console.error(
-                "Django merchandise loading failed:",
+                "Merchandise loading failed:",
                 error
             );
 
@@ -778,7 +651,6 @@
             );
 
         }
-
     }
 
     /* ========================================================
@@ -951,10 +823,6 @@
 
         initializeProductCardEvents();
     }
-
-    /* ========================================================
-       END CHUNK 2
-       ======================================================== */
     /* ============================================================
       CHUNK 3A — PRODUCT PRICING & NORMALIZATION
       ============================================================ */
@@ -1019,76 +887,12 @@
     }
 
 
-    /* ENRICH PRODUCT */
-
+    /* ========================================================
+   ENRICH PRODUCT — DJANGO ONLY
+   ======================================================== */
     function enrichProduct(product) {
-
-        const matching = state.dummyProducts.find(item =>
-            String(item.id) === String(product.id)
-        );
-
-        if (!matching) {
-            return normalizeProduct(product);
-        }
-
-        const prefer = (primary, fallback) =>
-            primary !== null &&
-            primary !== undefined &&
-            primary !== ""
-                ? primary
-                : fallback;
-
-        return normalizeProduct({
-
-            ...product,
-
-            rating: prefer(
-                product.rating,
-                matching.rating
-            ),
-
-            price: prefer(
-                product.price ?? product.originalPrice,
-                matching.price
-            ),
-
-            discountPercentage: prefer(
-                product.discountPercentage,
-                matching.discountPercentage
-            ),
-
-            stock: prefer(
-                product.stock,
-                matching.stock
-            ),
-
-            weight: prefer(
-                product.weight,
-                matching.weight
-            ),
-
-            dimensions: prefer(
-                product.dimensions,
-                matching.dimensions
-            ),
-
-            thumbnail: prefer(
-                product.thumbnail,
-                matching.thumbnail
-            ),
-
-            images: product.images?.length
-                ? product.images
-                : matching.images,
-
-            category: prefer(
-                product.category,
-                matching.category
-            )
-
-        });
+        return normalizeProduct(product);
     }
-
     /* ============================================================
       CHUNK 3B — PRODUCT CARD RENDERING
       ============================================================ */
@@ -1921,22 +1725,24 @@
       ======================================================== */
     function saveProductPlanner(productId, card) {
 
-        if (!card) return;
+        if (!card) return false;
 
-        const product = products.find(
+        const product = state.products.find(
             item => String(item.id) === String(productId)
         );
 
         if (!product) {
 
-            showSummaryMessage(
+            utils.showSummaryMessage(
                 "Product could not be found.",
                 false
             );
 
-            return;
+            return false;
         }
+
         /* READ PRICING INPUTS */
+
         const sellingPrice = utils.number(
             card.querySelector("[data-selling-price]")?.value,
             product.discountedPrice
@@ -1945,7 +1751,9 @@
         const plannerDiscount = utils.number(
             card.querySelector("[data-planner-discount]")?.value
         );
+
         /* VALIDATE PRICING */
+
         if (
             !Number.isFinite(sellingPrice) ||
             sellingPrice < 0 ||
@@ -1953,44 +1761,48 @@
             plannerDiscount < 0 ||
             plannerDiscount > 100
         ) {
-            showSummaryMessage(
+
+            utils.showSummaryMessage(
                 "Enter a valid selling price and discount between 0 and 100.",
                 false
             );
-            return;
+
+            return false;
         }
+
         /* CALCULATE FINAL PRICE */
+
         const pricing = calculatePricing(
             sellingPrice,
             plannerDiscount
         );
+
         /* READ SALES CHANNELS */
+
         const channels = Array.from(
-            card.querySelector(
-                "[data-sales-channel]"
-            )?.selectedOptions || []
+            card.querySelector("[data-sales-channel]")?.selectedOptions || []
         )
             .map(option => option.value)
             .filter(channel => CHANNELS.includes(channel));
+
         /* READ FIXTURE SETTINGS */
+
         const fixtureType = card.querySelector(
             "[data-fixture-type]"
         )?.value || "";
 
         const quantity = utils.number(
-            card.querySelector(
-                "[data-placement-quantity]"
-            )?.value,
+            card.querySelector("[data-placement-quantity]")?.value,
             1
         );
 
         const facings = utils.number(
-            card.querySelector(
-                "[data-placement-facings]"
-            )?.value,
+            card.querySelector("[data-placement-facings]")?.value,
             1
         );
+
         /* VALIDATE PLACEMENT SETTINGS */
+
         if (
             !Number.isInteger(quantity) ||
             quantity < 1 ||
@@ -2000,26 +1812,31 @@
             facings > quantity
         ) {
 
-            showSummaryMessage(
+            utils.showSummaryMessage(
                 "Quantity must be between 1 and 10,000. Facings must be positive whole numbers and cannot exceed quantity.",
                 false
             );
 
-            return;
+            return false;
         }
+
         /* PRESERVE EXISTING FIXTURE ASSIGNMENT */
-        const existing = findSummary(productId) || {};
+
+        const selectedFixture = getSelectedFixture();
 
         const fixtureId =
-            state.selectedFixture?.id ??
+            selectedFixture?.id ??
             existing.fixtureId ??
+            state.selectedFixtureId ??
             null;
 
         const fixtureName =
-            state.selectedFixture?.name ??
+            selectedFixture?.name ??
             existing.fixtureName ??
             "";
+
         /* BUILD MERCHANDISE RECORD */
+
         const record = {
 
             productId: product.id,
@@ -2059,37 +1876,51 @@
             updatedAt: new Date().toISOString()
 
         };
+
         /* INSERT OR UPDATE SUMMARY */
-        // const index = summary.findIndex(
-        //     item =>
-        //         String(item.productId) === String(productId)
-        // );
 
         const index = state.summary.findIndex(
             item =>
                 String(item.productId) === String(productId)
         );
 
+        /* Preserve previous state for rollback */
+        const previousSummary = [...state.summary];
+
         if (index < 0) {
-
             state.summary.push(record);
-
         } else {
-
             state.summary[index] = record;
+        }
 
-        }
         /* PERSIST DATA */
+
         if (!persistSummary()) {
-            return;
+
+            state.summary = previousSummary;
+
+            renderSummary();
+
+            utils.showSummaryMessage(
+                "Unable to save the product. Please try again.",
+                false
+            );
+
+            return false;
         }
+
         /* REFRESH SUMMARY */
+
         renderSummary();
 
-        showSummaryMessage(
-            `${product.title} saved successfully.`
+        utils.showSummaryMessage(
+            `${product.title} saved successfully.`,
+            true
         );
-    }
+
+        return true;
+
+
     /* ========================================================
       CHUNK 3F — RENDER SUMMARY TABLE
       ======================================================== */
@@ -2469,7 +2300,7 @@
 
         if (!state.summary.length) {
 
-            showSummaryMessage(
+            utils.showSummaryMessage(
                 "There are no records to save.",
                 false
             );
@@ -2502,7 +2333,7 @@
 
             if (!Number.isFinite(price) || price < 0) {
 
-                showSummaryMessage(
+                utils.showSummaryMessage(
                     `Invalid selling price for ${record.title}.`,
                     false
                 );
@@ -2571,7 +2402,7 @@
 
         renderSummary();
 
-        showSummaryMessage(
+        utils.showSummaryMessage(
             `${updates.length} summary records saved successfully.`
         );
 
@@ -2584,12 +2415,10 @@
     function clearAllSummary() {
 
         if (!state.summary.length) {
-
-            showSummaryMessage(
+            utils.showSummaryMessage(
                 "The summary is already empty.",
                 false
             );
-
             return;
         }
 
@@ -2599,26 +2428,32 @@
             return;
         }
 
-        const previous = state.summary;
+        const previous = [...state.summary];
 
         state.summary = [];
 
-        if (!persistSummary()) {
+        const saved = persistSummary();
 
+        if (!saved) {
             state.summary = previous;
-
             renderSummary();
+
+            utils.showSummaryMessage(
+                "Unable to clear the summary. Please try again.",
+                false
+            );
 
             return;
         }
 
         renderSummary();
 
-        showSummaryMessage(
-            "All summary records have been deleted."
+        utils.showSummaryMessage(
+            "All summary records have been deleted.",
+            true
         );
-
     }
+
 
     /* =========================================================
       CHUNK 3G — SUMMARY BUTTONS
@@ -2647,18 +2482,28 @@
     /* =========================================================
       CHUNK 3G — ADD PRODUCT TO FIXTURE
       ========================================================= */
-
     async function addProductToFixture(productId, card) {
 
-        const fixture = state.selectedFixture;
+        const fixture = getSelectedFixture();
+
+        const notify = (message, success = true) => {
+            if (
+                utils &&
+                typeof utils.showSummaryMessage === "function"
+            ) {
+                utils.showSummaryMessage(message, success);
+            } else if (!success) {
+                window.alert(message);
+            } else {
+                console.info(message);
+            }
+        };
 
         if (!fixture?.id || !card) {
-
-            showSummaryMessage(
+            notify(
                 "Please select a fixture on the floor plan first.",
                 false
             );
-
             return;
         }
 
@@ -2666,11 +2511,11 @@
             item => String(item.id) === String(productId)
         );
 
-        const button = card.querySelector(
-            "[data-add-product]"
-        );
+        const button = card.querySelector("[data-add-product]");
 
-        if (!product || !button || button.disabled) return;
+        if (!product || !button || button.disabled) {
+            return;
+        }
 
         const quantity = Number(
             card.querySelector("[data-placement-quantity]")?.value
@@ -2688,12 +2533,10 @@
             facings < 1 ||
             facings > quantity
         ) {
-
-            showSummaryMessage(
+            notify(
                 "Quantity must be between 1 and 10,000. Facings must be between 1 and quantity.",
                 false
             );
-
             return;
         }
 
@@ -2704,26 +2547,25 @@
 
         try {
 
-            await api.get(
+            // Django endpoint expects JSON request.body.
+            await api.post(
                 utils.endpoint(urls.addItem, fixture.id),
                 {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        product_id: product.id,
-                        quantity,
-                        facings
-                    })
+                    product_id: product.id,
+                    quantity,
+                    facings
                 }
             );
 
-            saveProductPlanner(productId, card);
+            if (!saveProductPlanner(productId, card)) {
+                console.warn(
+                    "Product was added to the fixture, but merchandise summary saving failed."
+                );
+            }
 
             await loadPlanogram(fixture.id);
 
-            showSummaryMessage(
+            notify(
                 `${product.title} added to ${fixture.name}.`
             );
 
@@ -2734,7 +2576,7 @@
                 error
             );
 
-            showSummaryMessage(
+            notify(
                 error.message || "Unable to add product.",
                 false
             );
@@ -2745,9 +2587,7 @@
             button.textContent = originalText;
 
         }
-
     }
-
 
     /* =========================================================
       CHUNK 3G — LOAD FIXTURE PLANOGRAM
@@ -2759,7 +2599,7 @@
 
         if (!container || !fixtureId) return;
 
-        const requestId = ++state.planogramRequestSequence;
+        const requestId = ++state.requests.planogram;
 
         utils.loading(
             container,
@@ -2774,8 +2614,8 @@
 
             // Ignore outdated responses.
             if (
-                requestId !== state.planogramRequestSequence ||
-                String(state.selectedFixture?.id) !== String(fixtureId)
+                requestId !== state.requests.planogram ||
+                String(state.selectedFixtureId) !== String(fixtureId)
             ) {
                 return;
             }
@@ -2788,7 +2628,7 @@
 
         } catch (error) {
 
-            if (requestId !== state.planogramRequestSequence) {
+            if (requestId !== state.requests.planogram) {
                 return;
             }
 
@@ -2806,42 +2646,29 @@
 
     }
 
-
     /* =========================================================
       CHUNK 4A — ASSIGN PRODUCT TO SHELF
       ========================================================= */
-
     async function assignProductToShelf(itemId, shelfId) {
 
-        const fixtureId = state.selectedFixture?.id;
+        const fixtureId = state.selectedFixtureId;
 
         if (!fixtureId || !itemId || !shelfId) {
-
             throw new Error(
                 "Missing fixture, product or destination shelf."
             );
-
         }
 
         try {
 
-            return await api.get(
+            return await api.postForm(
                 utils.endpoint(
                     urls.updateFixtureProduct,
                     fixtureId,
                     itemId
                 ),
                 {
-                    method: "POST",
-
-                    headers: {
-                        "Content-Type": "application/x-www-form-urlencoded",
-                        "X-Requested-With": "XMLHttpRequest"
-                    },
-
-                    body: new URLSearchParams({
-                        shelf_id: String(shelfId)
-                    }).toString()
+                    shelf_id: String(shelfId)
                 }
             );
 
@@ -2857,7 +2684,6 @@
         }
 
     }
-
     /* =========================================================
       CHUNK 4B — RENDER FIXTURE PLANOGRAM
       ========================================================= */
@@ -2906,12 +2732,12 @@
 
             const quantity = Math.max(
                 1,
-                number(item.quantity, 1)
+                utils.number(item.quantity, 1)
             );
 
             const facings = Math.max(
                 1,
-                number(item.facings, 1)
+                utils.number(item.facings, 1)
             );
 
             const image = product.thumbnail || "";
@@ -2919,7 +2745,7 @@
             return `
                 <div
                     class="mb-3 flex gap-4 rounded-xl border border-gray-200 bg-white p-3"
-                    data-planogram-item="${escapeHTML(item.id)}">
+                    data-planogram-item="${utils.escapeHTML(item.id)}">
 
                     <div class="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100">
 
@@ -2927,8 +2753,8 @@
                             image
                                 ? `
                                     <img
-                                        src="${escapeHTML(image)}"
-                                        alt="${escapeHTML(title)}"
+                                        src="${utils.escapeHTML(image)}"
+                                        alt="${utils.escapeHTML(title)}"
                                         loading="lazy"
                                         class="h-full w-full object-contain">
                                 `
@@ -2944,7 +2770,7 @@
                     <div class="min-w-0 flex-1">
 
                         <h4 class="text-sm font-semibold text-gray-900">
-                            ${escapeHTML(title)}
+                            ${utils.escapeHTML(title)}
                         </h4>
 
                         <p class="mt-2 text-xs text-gray-600">
@@ -2953,20 +2779,20 @@
                         </p>
 
                         <p class="mt-2 text-xs text-gray-500">
-                            Weight: ${number(product.weight)} (API units)
+                            Weight: ${utils.number(product.weight)} (API units)
                         </p>
 
                         <p class="mt-1 text-xs text-gray-500">
                             Dimensions:
-                            ${number(product.width ?? product.dimensions?.width)} ×
-                            ${number(product.height ?? product.dimensions?.height)} ×
-                            ${number(product.depth ?? product.dimensions?.depth)}
+                            ${utils.number(product.width ?? product.dimensions?.width)} ×
+                            ${utils.number(product.height ?? product.dimensions?.height)} ×
+                            ${utils.number(product.depth ?? product.dimensions?.depth)}
                             (API units)
                         </p>
 
                         <button
                             type="button"
-                            data-delete-planogram-item="${escapeHTML(item.id)}"
+                            data-delete-planogram-item="${utils.escapeHTML(item.id)}"
                             class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100">
 
                             Remove
@@ -2996,8 +2822,8 @@
 
         const fixture = data.fixture || {};
 
-        const width = number(fixture.width);
-        const depth = number(fixture.depth);
+        const width = utils.number(fixture.width);
+        const depth = utils.number(fixture.depth);
 
         if (width <= 0 || depth <= 0) {
 
@@ -3009,7 +2835,7 @@
         // Sort shelves by position.
         const shelves = [...(data.shelves || [])]
             .sort((a, b) =>
-                number(a.position) - number(b.position)
+                utils.number(a.position) - utils.number(b.position)
             );
 
         const unassigned = data.unassigned_items || [];
@@ -3062,14 +2888,14 @@
                         shelves.map((shelf, index) => `
 
                             <div
-                                data-shelf-id="${escapeHTML(shelf.id)}"
+                                data-shelf-id="${utils.escapeHTML(shelf.id)}"
                                 class="flex min-h-16 flex-1 flex-col gap-2 rounded-lg border border-gray-300 bg-white/95 p-2 shadow-sm"
                             >
 
                                 <div class="flex items-center justify-between">
 
                                     <span class="text-xs font-bold uppercase tracking-wide text-gray-600">
-                                        ${escapeHTML(
+                                        ${utils.escapeHTML(
                                             shelf.name || `Shelf ${index + 1}`
                                         )}
                                     </span>
@@ -3082,21 +2908,22 @@
 
                                 <div
                                     class="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                                    data-shelf-drop="${escapeHTML(shelf.id)}"
+                                    data-shelf-drop="${utils.escapeHTML(shelf.id)}"
                                 >
-
                                     ${
                                         (shelf.items || []).map(item =>
                                             renderPlanogramProduct(item)
                                         ).join("")
                                         ||
                                         `
-                                            <div class="flex min-h-10 items-center justify-center rounded-md border border-dashed border-gray-300 text-xs text-gray-400">
+                                            <div
+                                                data-empty-shelf
+                                                class="flex min-h-10 items-center justify-center rounded-md border border-dashed border-gray-300 text-xs text-gray-400"
+                                            >
                                                 Drop products here
                                             </div>
                                         `
                                     }
-
                                 </div>
 
                             </div>
@@ -3114,33 +2941,38 @@
 
             </div>
 
-            <!-- UNASSIGNED PRODUCTS -->
+            <!-- UNASSIGNED PRODUCTS DROP AREA -->
 
-            ${
-                unassigned.length
-                    ? `
+            <div
+                data-unassigned-drop
+                class="rounded-lg border border-amber-300 bg-amber-50 p-3"
+            >
 
-                        <div class="rounded-lg border border-amber-300 bg-amber-50 p-3">
+                <p class="mb-2 text-xs font-bold uppercase tracking-wide text-amber-800">
+                    Unassigned Products (${unassigned.length})
+                </p>
 
-                            <p class="mb-2 text-xs font-bold uppercase tracking-wide text-amber-800">
-                                Unassigned Products (${unassigned.length})
-                            </p>
+                <div
+                    class="space-y-2"
+                    data-unassigned-list
+                >
 
-                            <div class="space-y-2">
-
-                                ${
-                                    unassigned.map(item =>
-                                        renderPlanogramProduct(item, true)
-                                    ).join("")
-                                }
-
+                    ${
+                        unassigned.map(item =>
+                            renderPlanogramProduct(item, true)
+                        ).join("")
+                        ||
+                        `
+                            <div class="flex min-h-12 items-center justify-center rounded-lg border border-dashed border-amber-300 text-xs text-amber-700">
+                                Drop products here to unassign them.
                             </div>
+                        `
+                    }
 
-                        </div>
+                </div>
 
-                    `
-                    : ""
-            }
+            </div>
+
 
             <!-- PLANOGRAM STATISTICS -->
 
@@ -3155,7 +2987,7 @@
                 · ${
                     assigned.reduce(
                         (sum, item) =>
-                            sum + number(item.facings),
+                            sum + utils.number(item.facings),
                         0
                     )
                 } assigned facings
@@ -3181,83 +3013,163 @@
 
     function renderPlanogramProduct(item, unassigned = false) {
 
+        if (!item || typeof item !== "object") {
+            return "";
+        }
+
+        // Django serializer returns flat product fields.
         const product = item.product || item;
 
+        // Product information.
         const title =
             product.title ||
             item.product_title ||
             "Unnamed Product";
+
+        const sku = product.sku || "";
+        const barcode = product.barcode || "";
 
         const image =
             product.thumbnail ||
             product.images?.[0] ||
             "";
 
+        // Product allocation.
         const facings = Math.max(
             1,
-            Math.floor(number(item.facings, 1))
+            Math.floor(utils.number(item.facings, 1))
         );
 
         const quantity = Math.max(
             0,
-            Math.floor(number(item.quantity))
+            Math.floor(utils.number(item.quantity))
         );
+
+        const itemId = item.id;
+
+        const productId =
+            item.product_id ||
+            product.product_id ||
+            "";
+
+        const shelfId = item.shelf_id ?? "";
+
+        // Product availability.
+        const isAvailableOnline =
+            item.is_available_online === true;
+
+        const isAvailableInStore =
+            item.is_available_in_store === true;
+
+        // Product facing indicators.
+        const facingIndicators = Array.from(
+            { length: Math.min(facings, 8) },
+            () => `
+                <span
+                    class="h-3 w-2 rounded-sm border border-blue-500 bg-blue-200"
+                ></span>
+            `
+        ).join("");
 
         return `
 
             <div
                 draggable="true"
-                data-planogram-item="${escapeHTML(item.id)}"
-                data-shelf-id="${escapeHTML(item.shelf_id || "")}"
-                class="flex min-w-0 cursor-grab items-center gap-3 rounded-lg border border-blue-300 bg-white p-2 shadow-sm active:cursor-grabbing"
+
+                data-planogram-item="${utils.escapeHTML(itemId)}"
+                data-product-id="${utils.escapeHTML(productId)}"
+                data-shelf-id="${utils.escapeHTML(shelfId)}"
+                data-unassigned="${unassigned ? "true" : "false"}"
+
+                class="flex min-w-0 cursor-grab items-center gap-3 rounded-lg border border-blue-300 bg-white p-2 shadow-sm transition hover:border-blue-400 hover:shadow active:cursor-grabbing"
             >
+
+                <!-- PRODUCT IMAGE -->
 
                 ${
                     image
                         ? `
                             <img
-                                src="${escapeHTML(image)}"
-                                alt="${escapeHTML(title)}"
+                                src="${utils.escapeHTML(image)}"
+                                alt="${utils.escapeHTML(title)}"
                                 loading="lazy"
                                 class="h-14 w-14 shrink-0 rounded-lg border border-gray-200 bg-white object-contain"
                             >
                         `
                         : `
-                            <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-xs text-gray-400">
+                            <div
+                                class="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-gray-50 text-xs text-gray-400"
+                            >
                                 No image
                             </div>
                         `
                 }
 
+                <!-- PRODUCT DETAILS -->
+
                 <div class="min-w-0 flex-1">
 
                     <p class="break-words text-xs font-semibold text-gray-800">
-                        ${escapeHTML(title)}
+                        ${utils.escapeHTML(title)}
                     </p>
 
+                    ${
+                        sku
+                            ? `
+                                <p class="mt-1 text-xs text-gray-500">
+                                    SKU: ${utils.escapeHTML(sku)}
+                                </p>
+                            `
+                            : ""
+                    }
+
+                    <!-- FACINGS -->
+
                     <div class="mt-1 flex flex-wrap gap-1">
+                        ${facingIndicators}
+                    </div>
+
+                    <!-- QUANTITY -->
+
+                    <p class="mt-1 text-xs text-gray-500">
+                        ${facings} facing${facings !== 1 ? "s" : ""}
+                        · Qty ${quantity}
+                    </p>
+
+                    <!-- AVAILABILITY -->
+
+                    <div class="mt-1 flex flex-wrap gap-2">
 
                         ${
-                            Array.from(
-                                { length: Math.min(facings, 8) },
-                                () => `
-                                    <span class="h-3 w-2 rounded-sm border border-blue-500 bg-blue-200"></span>
+                            isAvailableOnline
+                                ? `
+                                    <span class="text-xs text-green-700">
+                                        Online
+                                    </span>
                                 `
-                            ).join("")
+                                : ""
+                        }
+
+                        ${
+                            isAvailableInStore
+                                ? `
+                                    <span class="text-xs text-blue-700">
+                                        In-store
+                                    </span>
+                                `
+                                : ""
                         }
 
                     </div>
 
-                    <p class="mt-1 text-xs text-gray-500">
-                        ${facings} facings · Qty ${quantity}
-                    </p>
-
                 </div>
+
+                <!-- ASSIGNMENT STATUS -->
 
                 ${
                     unassigned
                         ? `
-                            <span class="shrink-0 text-xs font-medium text-amber-700">
+                            <span class="shrink-0 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">
                                 Unassigned
                             </span>
                         `
@@ -3270,223 +3182,93 @@
 
     }
 
-      /* =========================================================
-        CHUNK 4D — PLANOGRAM EVENTS
-        ========================================================= */
-      function initializePlanogramEvents() {
-
-          const container = elements.planogramContainer;
-
-          if (!container || container.dataset.planogramEvents) {
-              return;
-          }
-
-          container.dataset.planogramEvents = "true";
-          // Handle product removal.
-          container.addEventListener("click", event => {
-
-              const button = event.target.closest(
-                  "[data-delete-planogram-item]"
-              );
-
-              if (
-                  !button ||
-                  !container.contains(button) ||
-                  button.disabled
-              ) {
-                  return;
-              }
-
-              deletePlanogramItem(
-                  button.dataset.deletePlanogramItem,
-                  button
-              );
-
-          });
-          // Start dragging a product.
-          container.addEventListener("dragstart", event => {
-
-              const item = event.target.closest(
-                  "[data-planogram-item]"
-              );
-
-              if (!item) return;
-
-              state.dragging = {
-                  itemId: item.dataset.planogramItem,
-                  sourceShelf: item.dataset.shelfId || ""
-              };
-
-              event.dataTransfer.effectAllowed = "move";
-
-              event.dataTransfer.setData(
-                  "text/plain",
-                  item.dataset.planogramItem
-              );
-
-          });
-          // Allow products to be dropped onto shelves.
-          container.addEventListener("dragover", event => {
-
-              const shelf = event.target.closest(
-                  "[data-shelf-drop]"
-              );
-
-              if (!shelf) return;
-
-              event.preventDefault();
-
-              event.dataTransfer.dropEffect = "move";
-
-          });
-          // Handle shelf assignment.
-          container.addEventListener("drop", async event => {
-
-              const shelf = event.target.closest(
-                  "[data-shelf-drop]"
-              );
-
-              if (!shelf || !state.dragging) return;
-
-              event.preventDefault();
-
-              const { itemId, sourceShelf } = state.dragging;
-
-              const targetShelf = shelf.dataset.shelfDrop;
-
-              state.dragging = null;
-              // Ignore drops onto the current shelf.
-              if (
-                  String(sourceShelf) === String(targetShelf)
-              ) {
-                  return;
-              }
-
-              try {
-
-                  await assignProductToShelf(
-                      itemId,
-                      targetShelf
-                  );
-
-                  await loadPlanogram(
-                      state.selectedFixture.id
-                  );
-
-                  showSummaryMessage(
-                      "Product successfully moved to the selected shelf."
-                  );
-
-              } catch (error) {
-
-                  console.error(
-                      "Planogram movement failed:",
-                      error
-                  );
-
-                  showSummaryMessage(
-                      error.message || "Unable to move product.",
-                      false
-                  );
-
-              }
-
-          });
-          // Clear dragging state if the operation is cancelled.
-          container.addEventListener("dragend", () => {
-
-              state.dragging = null;
-
-          });
-
-      }
-      /* =========================================================
-        CHUNK 4E — DELETE PLANOGRAM ITEM
-        ========================================================= */
-      async function deletePlanogramItem(itemId, button) {
-
-          const fixtureId = state.selectedFixture?.id;
-
-          if (!fixtureId) {
-
-              showSummaryMessage(
-                  "Please select a fixture first.",
-                  false
-              );
-
-              return;
-          }
-
-          if (!itemId) {
-
-              showSummaryMessage(
-                  "Invalid planogram product.",
-                  false
-              );
-
-              return;
-          }
-
-          if (!confirm(
-              "Remove this product from the selected fixture?"
-          )) {
-              return;
-          }
-
-          const originalText = button?.textContent || "Remove";
-
-          if (button) {
-
-              button.disabled = true;
-              button.textContent = "Removing...";
-
-          }
-
-          try {
-              // Remove product through the API.
-              await api.get(
-                  utils.endpoint(urls.deleteItem, itemId),
-                  {
-                      method: "POST"
-                  }
-              );
-              // Refresh the selected fixture.
-              await loadPlanogram(fixtureId);
-
-              showSummaryMessage(
-                  "Planogram product removed successfully."
-              );
-
-          } catch (error) {
-
-              console.error(
-                  "Unable to remove planogram item:",
-                  error
-              );
-
-              showSummaryMessage(
-                  error.message || "Unable to remove product.",
-                  false
-              );
-
-              if (button) {
-
-                  button.disabled = false;
-                  button.textContent = originalText;
-
-              }
-
-          }
-
-      }
-      /* =========================================================
-      ` CHUNK 4E — REFRESH SELECTED PLANOGRAM
+    /* =========================================================
+      CHUNK 4E — DELETE PLANOGRAM ITEM
       ========================================================= */
+    async function deletePlanogramItem(itemId, button) {
+
+        const fixtureId = state.selectedFixtureId;
+
+        if (!fixtureId) {
+
+            utils.showSummaryMessage(
+                "Please select a fixture first.",
+                false
+            );
+
+            return;
+        }
+
+        if (!itemId) {
+
+            utils.showSummaryMessage(
+                "Invalid planogram product.",
+                false
+            );
+
+            return;
+        }
+
+        if (!confirm(
+            "Remove this product from the selected fixture?"
+        )) {
+            return;
+        }
+
+        const originalText = button?.textContent || "Remove";
+
+        if (button) {
+            button.disabled = true;
+            button.textContent = "Removing...";
+        }
+
+        try {
+
+            await api.post(
+                utils.endpoint(
+                    urls.deleteItem,
+                    fixtureId,
+                    itemId
+                ),
+                {}
+            );
+
+            // Refresh the selected fixture.
+            await loadPlanogram(fixtureId);
+
+            utils.showSummaryMessage(
+                "Planogram product removed successfully."
+            );
+
+        } catch (error) {
+
+            console.error(
+                "Unable to remove planogram item:",
+                error
+            );
+
+            utils.showSummaryMessage(
+                error.message || "Unable to remove product.",
+                false
+            );
+
+            if (button) {
+                button.disabled = false;
+                button.textContent = originalText;
+            }
+
+        }
+
+    }
+      /* =========================================================
+      REFRESH SELECTED FIXTURE PLANOGRAM
+      ========================================================= */
+
       async function refreshSelectedPlanogram() {
 
-          if (!state.selectedFixture?.id) {
+          if (!state.selectedFixtureId) {
 
-              showSummaryMessage(
+              utils.showSummaryMessage(
                   "Please select a fixture first.",
                   false
               );
@@ -3495,7 +3277,7 @@
 
           }
 
-          await loadPlanogram(selectedFixture.id);
+          await loadPlanogram(state.selectedFixtureId);
 
       }
       /* =========================================================
@@ -3513,7 +3295,7 @@
               fallbackMessage ||
               "An unexpected planogram error occurred.";
 
-          showSummaryMessage(message, false);
+          utils.showSummaryMessage(message, false);
 
       }
       /* =========================================================
@@ -3544,13 +3326,10 @@
           // Reset fixture selection when changing floors.
           if (String(state.floorId) !== String(floorId)) {
 
-              state.selectedFixture = null;
-
               state.selectedFixtureId = null;
 
               // Invalidate outstanding planogram requests.
-              state.planogramRequestSequence =
-                  (state.planogramRequestSequence || 0) + 1;
+              state.requests.planogram++;
 
               utils.loading(
                   elements.fixtureDetails,
@@ -3785,7 +3564,7 @@
                   `floor-fixture floor-fixture--${fixtureType}`;
 
               const isSelected =
-                String(state.selectedFixture?.id) ===
+                String(state.selectedFixtureId) ===
                 String(fixture.id);
 
               if (isSelected) {
@@ -3839,19 +3618,51 @@
       }
 
       /* =========================================================
+      GET SELECTED FIXTURE — SINGLE SOURCE OF TRUTH
+      ========================================================= */
+
+      // function getSelectedFixture() {
+
+      //     const fixture = state.fixtures.find(item =>
+      //         String(item.id) ===
+      //         String(state.selectedFixtureId)
+      //     ) || null;
+
+      //     if (!fixture) {
+      //         console.warn(
+      //             "Selected fixture not found:",
+      //             state.selectedFixtureId
+      //         );
+      //     }
+
+      //     return fixture;
+      // }
+
+      function getSelectedFixture() {
+
+          const fixture = state.fixtures.find(fixture =>
+              String(fixture.id) ===
+              String(state.selectedFixtureId)
+          ) || null;
+
+          console.log("SELECTED FIXTURE:", fixture);
+          console.log("SELECTED FIXTURE ID:", state.selectedFixtureId);
+
+          return fixture;
+      }
+
+      /* =========================================================
           CONSOLIDATED — SELECT FIXTURE
           ========================================================= */
       async function selectFixture(fixture) {
 
           if (!fixture || !fixture.id) return;
 
-          // Synchronize selected fixture references.
-          state.selectedFixture = fixture;
-
-          state.selectedFixtureId = fixture.id;
+          // SINGLE SOURCE OF TRUTH.
+          state.selectedFixtureId = String(fixture.id);
 
           // Invalidate previous planogram requests.
-          state.planogramRequestSequence++;
+          state.requests.planogram++;
 
           // Refresh merchandise cards.
           updateProductFixtureCards();
@@ -3885,13 +3696,13 @@
                           <div class="min-w-0">
 
                               <h3 class="font-semibold text-gray-900">
-                                  ${escapeHTML(
+                                  ${utils.escapeHTML(
                                       fixture.name || "Unnamed Fixture"
                                   )}
                               </h3>
 
                               <p class="mt-1 text-xs text-gray-500">
-                                  ${escapeHTML(fixtureType)}
+                                  ${utils.escapeHTML(fixtureType)}
                               </p>
 
                           </div>
@@ -3916,8 +3727,8 @@
                               </p>
 
                               <p class="mt-1 text-sm font-semibold">
-                                  ${number(fixture.x).toFixed(1)} m,
-                                  ${number(fixture.y).toFixed(1)} m
+                                  ${utils.number(fixture.x).toFixed(1)} m,
+                                  ${utils.number(fixture.y).toFixed(1)} m
                               </p>
 
                           </div>
@@ -3929,8 +3740,8 @@
                               </p>
 
                               <p class="mt-1 text-sm font-semibold">
-                                  ${number(fixture.width).toFixed(1)} ×
-                                  ${number(fixture.depth).toFixed(1)} m
+                                  ${utils.number(fixture.width).toFixed(1)} ×
+                                  ${utils.number(fixture.depth).toFixed(1)} m
                               </p>
 
                           </div>
@@ -3952,17 +3763,18 @@
           await loadPlanogram(fixture.id);
 
       }
+
       /* =========================================================
-      CONSOLIDATED — UPDATE PRODUCT FIXTURE CARDS
-      ========================================================= */
+        CONSOLIDATED — UPDATE PRODUCT FIXTURE CARDS
+        ========================================================= */
+
       function updateProductFixtureCards() {
 
           const container = elements.productResults;
 
           if (!container) return;
 
-          const fixture =
-              state.selectedFixture || null;
+          const fixture = getSelectedFixture();
 
           container.querySelectorAll(".product-card").forEach(card => {
 
@@ -4000,12 +3812,12 @@
         ======================================================== */
       async function deleteSelectedFixture() {
 
-          if (!state.selectedFixture) {
+          const fixture = getSelectedFixture();
+
+          if (!fixture) {
               showMessage("Please select a fixture first.", false);
               return;
           }
-
-          const fixture = state.selectedFixture;
 
           if (!confirm(
               `Delete fixture "${fixture.name}" and its planogram?`
@@ -4028,11 +3840,10 @@
                       method: "POST"
                   }
               );
-              state.selectedFixture = null;
 
               state.selectedFixtureId = null;
               // Invalidate outstanding planogram requests.
-              state.planogramRequestSequence++;
+              state.requests.planogram++;
               // Reset fixture details.
               utils.loading(
                   elements.fixtureDetails,
@@ -4104,12 +3915,10 @@
               );
 
               // Clear selected fixture.
-              state.selectedFixture = null;
-
               state.selectedFixtureId = null;
 
               // Invalidate pending planogram requests.
-              state.planogramRequestSequence++;
+              state.requests.planogram++;
 
               // Reset fixture details.
               utils.loading(
@@ -4449,96 +4258,6 @@
           );
       }
 
-
-      /* =========================================================
-        CHUNK 2A — LOAD PRODUCTS
-        ========================================================= */
-
-      state.requests.products = 0;
-
-      async function loadProducts(search = "") {
-
-          const container = elements.productResults;
-
-          if (!container) return;
-
-          const requestId = ++state.requests.products;
-
-          state.search = search.trim();
-
-          utils.loading(
-              container,
-              "Loading merchandise products..."
-          );
-
-          try {
-
-              const response = await fetch(
-                  "https://dummyjson.com/products?limit=0"
-              );
-
-              if (!response.ok) {
-                  throw new Error(
-                      "Unable to load merchandise products."
-                  );
-              }
-
-              const dummyJSONdata = await response.json();
-
-              // Ignore outdated requests.
-              if (requestId !== state.requests.products) {
-                  return;
-              }
-
-              if (!Array.isArray(dummyJSONdata.products)) {
-                  throw new Error(
-                      "Invalid merchandise product response."
-                  );
-              }
-
-              // Store original products.
-              state.dummyProducts = dummyJSONdata.products;
-
-              // Normalize product information.
-              state.products = dummyJSONdata.products.map(product => ({
-                  ...product,
-                  originalPrice: utils.number(product.price),
-                  sellingPrice: utils.number(product.price),
-                  sku: product.sku || "",
-                  barcode: product.meta?.barcode || "",
-                  category: product.category || "Uncategorized"
-              }));
-
-              // Initialize category.
-              state.activeCategory ??= "all";
-
-              // Render categories.
-              renderProductCategories();
-
-              // Apply product filters.
-              applyProductFilters();
-
-          } catch (error) {
-
-              if (requestId !== state.requests.products) {
-                  return;
-              }
-
-              console.error(
-                  "Merchandise loading failed:",
-                  error
-              );
-
-              utils.loading(
-                  container,
-                  error.message || "Unable to load merchandise."
-              );
-
-          }
-
-      }
-
-
       /* =========================================================
         CHUNK 2B — RENDER PRODUCT CATEGORIES
         ========================================================= */
@@ -4687,75 +4406,9 @@
           updateProductFixtureCards();
 
       }
-
       /* =========================================================
-        CHUNK 6D — INITIALIZE APPLICATION
-        ========================================================= */
-
-      async function initialize() {
-
-          console.info(
-              "AlwaysSmile Merchandise Planner initializing..."
-          );
-
-          // Initialize application events.
-          initializeMerchandiseEvents();
-
-          // Initialize summary controls.
-          initializeSummaryButtons();
-
-          initializeSummaryEvents();
-
-          // Display existing summary records.
-          renderSummary();
-
-          // Initial floor loading.
-          if (
-              elements.floorSelector &&
-              elements.floorCanvas &&
-              elements.floorSelector.value
-          ) {
-
-              await loadFloor();
-
-          } else if (elements.floorCanvas) {
-
-              utils.loading(
-                  elements.floorCanvas,
-                  "Please select a floor."
-              );
-
-          }
-
-          // Initial Django merchandise loading.
-          if (elements.productResults) {
-
-              await loadProducts();
-
-          }
-
-          console.info(
-              "AlwaysSmile Merchandise Planner initialized successfully."
-          );
-
-      }
-
-      /* =========================================================
-        START APPLICATION
-        ========================================================= */
-
-      initialize().catch(error => {
-
-          console.error(
-              "Merchandise initialization failed:",
-              error
-          );
-
-      });
-
-      /* ========================================================
         CHUNK 7B — CONSOLIDATED PLANOGRAM EVENTS
-        ======================================================== */
+        ========================================================= */
       function initializePlanogramEvents() {
 
           const container = elements.planogramContainer;
@@ -4765,8 +4418,97 @@
           }
 
           container.dataset.planogramEvents = "true";
-          // Remove planogram products.
-          container.addEventListener("click", event => {
+
+          state.planogramBusy = false;
+          state.dragging = null;
+
+          // Refresh selected fixture.
+          async function refreshPlanogram(fixtureId) {
+              await loadPlanogram(fixtureId);
+          }
+
+          // Update shelf assignment.
+          async function updateShelfAssignment(itemId, shelfId) {
+
+              const fixtureId = state.selectedFixtureId;
+
+              if (!fixtureId || !itemId) {
+                  throw new Error("Invalid fixture or planogram item.");
+              }
+
+              return api.postForm(
+                  utils.endpoint(
+                      urls.updateFixtureProduct,
+                      fixtureId,
+                      itemId
+                  ),
+                  {
+                      shelf_id: shelfId == null
+                          ? "null"
+                          : String(shelfId)
+                  }
+              );
+          }
+
+          // Persist global fixture ordering.
+          async function persistProductOrder() {
+
+              const fixtureId = state.selectedFixtureId;
+              const data = state.planogram;
+
+              if (!fixtureId || !data) {
+                  throw new Error("Fixture planogram is unavailable.");
+              }
+
+              const layout = container.querySelector(
+                  "[data-planogram2d]"
+              );
+
+              if (!layout) {
+                  throw new Error("Fixture layout is unavailable.");
+              }
+
+              const elementsInOrder = [
+                  ...layout.querySelectorAll("[data-planogram-item]")
+              ];
+
+              const orderedIds = elementsInOrder.map(element =>
+                  Number(element.dataset.planogramItem)
+              );
+
+              const expectedIds = data.items.map(item =>
+                  Number(item.id)
+              );
+
+              if (
+                  orderedIds.length !== expectedIds.length ||
+                  new Set(orderedIds).size !== orderedIds.length ||
+                  orderedIds.some(id =>
+                      !Number.isInteger(id) ||
+                      !expectedIds.includes(id)
+                  )
+              ) {
+                  throw new Error(
+                      "Displayed product order does not match the fixture planogram."
+                  );
+              }
+
+              const items = orderedIds.map((id, position) => ({
+                  id,
+                  position
+              }));
+
+              return api.post(
+                  utils.endpoint(
+                      urls.reorderFixtureProducts,
+                      fixtureId
+                  ),
+                  { items }
+              );
+          }
+
+          // 1. Remove products.
+          container.addEventListener("click", async event => {
 
               const button = event.target.closest(
                   "[data-delete-planogram-item]"
@@ -4775,29 +4517,93 @@
               if (
                   !button ||
                   !container.contains(button) ||
-                  button.disabled
+                  button.disabled ||
+                  state.planogramBusy
               ) {
                   return;
               }
 
-              deletePlanogramItem(
-                  button.dataset.deletePlanogramItem,
-                  button
-              );
+              const fixtureId = state.selectedFixtureId;
+              const itemId = button.dataset.deletePlanogramItem;
 
+              if (!fixtureId || !itemId) {
+                  utils.showSummaryMessage(
+                      "Invalid fixture or planogram product.",
+                      false
+                  );
+                  return;
+              }
+
+              if (!confirm(
+                  "Remove this product from the selected fixture?"
+              )) {
+                  return;
+              }
+
+              const originalText = button.textContent;
+
+              state.planogramBusy = true;
+              button.disabled = true;
+              button.textContent = "Removing...";
+
+              try {
+
+                  await api.postForm(
+                      utils.endpoint(
+                          urls.removeFixtureProduct,
+                          fixtureId,
+                          itemId
+                      ),
+                      {}
+                  );
+
+                  await refreshPlanogram(fixtureId);
+
+                  utils.showSummaryMessage(
+                      "Planogram product removed successfully."
+                  );
+
+              } catch (error) {
+
+                  console.error(error);
+
+                  button.disabled = false;
+                  button.textContent = originalText;
+
+                  utils.showSummaryMessage(
+                      error.message || "Unable to remove product.",
+                      false
+                  );
+
+              } finally {
+
+                  state.planogramBusy = false;
+
+              }
           });
-          // Start dragging a product.
+
+          // 2. Start dragging.
           container.addEventListener("dragstart", event => {
 
               const item = event.target.closest(
                   "[data-planogram-item]"
               );
 
-              if (!item || !container.contains(item)) return;
+              if (
+                  !item ||
+                  !container.contains(item) ||
+                  state.planogramBusy
+              ) {
+                  event.preventDefault();
+                  return;
+              }
 
               state.dragging = {
                   itemId: item.dataset.planogramItem,
-                  sourceShelf: item.dataset.shelfId || ""
+                  sourceShelf: item.dataset.shelfId || "",
+                  element: item,
+                  sourceParent: item.parentElement,
+                  sourceNextSibling: item.nextSibling
               };
 
               event.dataTransfer.effectAllowed = "move";
@@ -4807,215 +4613,381 @@
                   item.dataset.planogramItem
               );
 
+              item.classList.add("opacity-50");
           });
-          // Allow shelf drops.
+
+          // 3. Allow valid drop targets.
           container.addEventListener("dragover", event => {
 
-              const shelf = event.target.closest(
-                  "[data-shelf-drop]"
+              if (!state.dragging || state.planogramBusy) {
+                  return;
+              }
+
+              const target = event.target.closest(
+                  "[data-shelf-drop], " +
+                  "[data-planogram-item], " +
+                  "[data-unassigned-drop]"
               );
 
-              if (!shelf || !container.contains(shelf)) return;
+              if (!target || !container.contains(target)) {
+                  return;
+              }
 
               event.preventDefault();
-
               event.dataTransfer.dropEffect = "move";
-
           });
-          // Assign products to shelves.
+
+          // 4. Handle product drops.
           container.addEventListener("drop", async event => {
 
-              const shelf = event.target.closest(
+              if (!state.dragging || state.planogramBusy) {
+                  return;
+              }
+
+              const dragged = state.dragging;
+              const draggedElement = dragged.element;
+
+              const targetItem = event.target.closest(
+                  "[data-planogram-item]"
+              );
+
+              const unassignedTarget = event.target.closest(
+                  "[data-unassigned-drop]"
+              );
+
+              const shelfTarget = event.target.closest(
                   "[data-shelf-drop]"
               );
 
               if (
-                  !shelf ||
-                  !container.contains(shelf) ||
-                  !state.dragging
+                  !targetItem &&
+                  !unassignedTarget &&
+                  !shelfTarget
               ) {
                   return;
               }
 
               event.preventDefault();
 
-              const { itemId, sourceShelf } = state.dragging;
+              const fixtureId = state.selectedFixtureId;
 
-              const targetShelf = shelf.dataset.shelfDrop;
-
-              state.dragging = null;
-
-              if (
-                  String(sourceShelf) === String(targetShelf)
-              ) {
+              if (!fixtureId) {
+                  state.dragging = null;
                   return;
               }
+
+              // Determine destination.
+              let targetShelf = null;
+              let targetItemId = null;
+
+              if (unassignedTarget) {
+
+                  targetShelf = null;
+
+              } else if (targetItem) {
+
+                  targetShelf = targetItem.dataset.shelfId || null;
+                  targetItemId = targetItem.dataset.planogramItem;
+
+              } else if (shelfTarget) {
+
+                  targetShelf = shelfTarget.dataset.shelfDrop;
+
+              }
+
+              // Ignore dropping onto itself.
+              if (
+                  targetItemId &&
+                  String(targetItemId) === String(dragged.itemId)
+              ) {
+                  state.dragging = null;
+                  return;
+              }
+
+              // Identify destination container.
+              let destinationContainer = null;
+
+              if (targetItem) {
+
+                  destinationContainer = targetItem.closest(
+                      "[data-shelf-drop], [data-unassigned-list]"
+                  );
+
+              } else if (unassignedTarget) {
+
+                  destinationContainer =
+                      unassignedTarget.querySelector(
+                          "[data-unassigned-list]"
+                      ) || unassignedTarget;
+
+              } else if (shelfTarget) {
+
+                  destinationContainer = shelfTarget;
+
+              }
+
+              if (
+                  !destinationContainer ||
+                  !container.contains(destinationContainer)
+              ) {
+                  state.dragging = null;
+                  return;
+              }
+
+              const originalShelf = dragged.sourceShelf;
+
+              const newShelf = targetShelf == null
+                  ? ""
+                  : String(targetShelf);
+
+              const assignmentChanged =
+                  originalShelf !== newShelf;
+
+              state.dragging = null;
+              state.planogramBusy = true;
+
+              draggedElement.classList.remove("opacity-50");
+
+              let assignmentSaved = false;
 
               try {
 
-                  await assignProductToShelf(
-                      itemId,
-                      targetShelf
-                  );
+                  // Remove empty shelf placeholder.
+                  if (newShelf !== "") {
 
-                  await loadPlanogram(
-                      state.selectedFixtureId
-                  );
+                      destinationContainer
+                          .querySelector("[data-empty-shelf]")
+                          ?.remove();
 
-                  showSummaryMessage(
-                      "Product moved successfully."
+                  }
+
+                  // Insert into destination.
+                  if (targetItem) {
+
+                      destinationContainer.insertBefore(
+                          draggedElement,
+                          targetItem
+                      );
+
+                  } else {
+
+                      destinationContainer.appendChild(
+                          draggedElement
+                      );
+
+                  }
+
+                  draggedElement.dataset.shelfId = newShelf;
+
+                  // Save shelf assignment first.
+                  if (assignmentChanged) {
+
+                      await updateShelfAssignment(
+                          dragged.itemId,
+                          newShelf === "" ? null : newShelf
+                      );
+
+                      assignmentSaved = true;
+
+                  }
+
+                  // Save complete global ordering.
+                  await persistProductOrder();
+
+                  // Reload authoritative database state.
+                  await refreshPlanogram(fixtureId);
+
+                  utils.showSummaryMessage(
+                      "Planogram product order updated successfully."
                   );
 
               } catch (error) {
 
                   console.error(
-                      "Planogram movement failed:",
+                      "Planogram drag-and-drop failed:",
                       error
                   );
 
-                  showSummaryMessage(
-                      error.message || "Unable to move product.",
+                  // Restore original DOM location.
+                  if (dragged.sourceParent) {
+
+                      if (
+                          dragged.sourceNextSibling &&
+                          dragged.sourceNextSibling.parentElement ===
+                              dragged.sourceParent
+                      ) {
+
+                          dragged.sourceParent.insertBefore(
+                              draggedElement,
+                              dragged.sourceNextSibling
+                          );
+
+                      } else {
+
+                          dragged.sourceParent.appendChild(
+                              draggedElement
+                          );
+
+                      }
+                  }
+
+                  draggedElement.dataset.shelfId = originalShelf;
+
+                  // Roll back shelf assignment if necessary.
+                  if (assignmentSaved) {
+
+                      try {
+
+                          await updateShelfAssignment(
+                              dragged.itemId,
+                              originalShelf === ""
+                                  ? null
+                                  : originalShelf
+                          );
+
+                      } catch (rollbackError) {
+
+                          console.error(
+                              "Shelf assignment rollback failed:",
+                              rollbackError
+                          );
+
+                          utils.showSummaryMessage(
+                              "Rollback failed. Please reload the fixture.",
+                              false
+                          );
+
+                          return;
+                      }
+                  }
+
+                  // Attempt to restore original global ordering.
+                  try {
+
+                      await persistProductOrder();
+
+                  } catch (rollbackError) {
+
+                      console.error(
+                          "Ordering rollback failed:",
+                          rollbackError
+                      );
+
+                  }
+
+                  utils.showSummaryMessage(
+                      error.message || "Unable to update planogram.",
                       false
                   );
 
-              }
+              } finally {
 
+                  state.planogramBusy = false;
+
+              }
           });
-          // Clear dragging state when leaving the container.
-          container.addEventListener("dragend", () => {
+
+            container.addEventListener("dragend", event => {
+
+              const item = event.target.closest(
+                  "[data-planogram-item]"
+              );
+
+              item?.classList.remove("opacity-50");
+
               state.dragging = null;
           });
 
       }
-
-      /* =========================================================
-        CHUNK 7D — SYNCHRONIZED PLANOGRAM LOADING
-        ========================================================= */
-
-      state.planogramRequestSequence ??= 0;
-
+      /* ========================================================
+      CHUNK 7D — SYNCHRONIZED PLANOGRAM LOADING
+      ======================================================== */
       async function loadPlanogram(fixtureId) {
 
-          const container = elements.planogramContainer;
+        const container = elements.planogramContainer;
 
-          if (!container || !fixtureId) return;
+        if (!container || !fixtureId) return;
 
-          const requestId = ++state.planogramRequestSequence;
+        const requestId = ++state.requests.planogram;
 
-          utils.loading(
-              container,
-              "Loading fixture planogram..."
-          );
+        utils.loading(
+            container,
+            "Loading fixture planogram..."
+        );
 
-          try {
+        try {
 
-              const data = await api.get(
-                  utils.endpoint(
-                      urls.fixturePlanogram,
-                      fixtureId
-                  )
-              );
+            const data = await api.get(
+                utils.endpoint(
+                    urls.fixturePlanogram,
+                    fixtureId
+                )
+            );
 
-              // Ignore outdated requests.
-              if (
-                  requestId !== state.planogramRequestSequence ||
-                  String(state.selectedFixture?.id) !== String(fixtureId)
-              ) {
-                  return;
-              }
+            if (
+                requestId !== state.requests.planogram ||
+                String(state.selectedFixtureId) !== String(fixtureId)
+            ) {
+                return;
+            }
 
-              // Store current planogram.
-              state.planogram = data;
+            if (!data || !Array.isArray(data.items)) {
+                throw new Error(
+                    "Invalid planogram response from Django."
+                );
+            }
 
-              // Render planogram.
-              renderPlanogram(data);
+            state.planogram = data;
 
-              renderPlanogram2D(data);
+            renderPlanogram(data);
+            renderPlanogram2D(data);
 
-          } catch (error) {
+        } catch (error) {
 
-              if (requestId !== state.planogramRequestSequence) {
-                  return;
-              }
+            if (requestId !== state.requests.planogram) {
+                return;
+            }
 
-              console.error(
-                  "Planogram loading failed:",
-                  error
-              );
+            console.error(
+                "Planogram loading failed:",
+                error
+            );
 
-              utils.loading(
-                  container,
-                  error.message || "Unable to load fixture planogram."
-              );
+            utils.loading(
+                container,
+                error.message || "Unable to load fixture planogram."
+            );
+        }
+    }
+  /* =========================================================
+    CHUNK 8B — CATEGORY STATE SYNCHRONIZATION
+    ========================================================= */
+  function setActiveCategory(category) {
 
-          }
+      const validCategory = String(category || "all");
 
-      }
+      state.activeCategory = validCategory;
 
-      /* =========================================================
-        CHUNK 8B — CATEGORY STATE SYNCHRONIZATION
+      renderProductCategories();
+
+      applyProductFilters();
+
+  };
+}
+console.log(
+    "SCOPE TEST 2 — initialize:",
+    typeof initialize
+);
+console.log("FINAL SCOPE CHECK", {
+    initialize: typeof initialize,
+    initializePlanogramEvents: typeof initializePlanogramEvents,
+    loadPlanogram: typeof loadPlanogram,
+    setActiveCategory: typeof setActiveCategory
+});
+/* =========================================================
+        CHUNK 6D — INITIALIZE APPLICATION
         ========================================================= */
-
-      function setActiveCategory(category) {
-
-          const validCategory = String(category || "all");
-
-          state.activeCategory = validCategory;
-
-          renderProductCategories();
-
-          applyProductFilters();
-
-      }
-
-      /* ========================================================
-        APPLICATION INITIALIZATION
-        ======================================================== */
-      // async function initialize() {
-
-      //     console.info(
-      //         "AlwaysSmile Merchandise Planner initializing..."
-      //     );
-
-      //     initializeMerchandiseEvents();
-
-      //     // Display initial loading messages.
-      //     if (elements.floorCanvas) {
-      //         utils.loading(
-      //             elements.floorCanvas,
-      //             "Loading floor plan..."
-      //         );
-      //     }
-
-      //     if (elements.productResults) {
-      //         utils.loading(
-      //             elements.productResults,
-      //             "Loading merchandise..."
-      //         );
-      //     }
-
-      //     // Render saved merchandise records.
-      //     renderSummary();
-
-      //     // Load selected floor.
-      //     if (
-      //         elements.floorSelector &&
-      //         elements.floorCanvas &&
-      //         elements.floorSelector.value
-      //     ) {
-      //         await loadFloor();
-      //     }
-
-      //     // Load merchandise products.
-      //     if (elements.productResults) {
-      //         await loadProducts();
-      //     }
-
-      //     console.info(
-      //         "AlwaysSmile Merchandise Planner initialized."
-      //     );
-      // }
-      async function initialize() {
+        async function initialize() {
 
           console.log("STEP 1: Initialization started");
 
@@ -5023,47 +4995,55 @@
 
           console.log("STEP 2: Events initialized");
 
+          initializeSummaryButtons();
+          initializeSummaryEvents();
+
+          console.log("STEP 3: Summary events initialized");
+
           console.log("Floor selector:", elements.floorSelector);
           console.log("Floor canvas:", elements.floorCanvas);
           console.log("Product results:", elements.productResults);
 
           renderSummary();
 
-          console.log("STEP 3: Summary rendered");
+          console.log("STEP 4: Summary rendered");
 
           if (
               elements.floorSelector &&
               elements.floorCanvas &&
               elements.floorSelector.value
           ) {
-              console.log("STEP 4: Starting floor loading");
+              console.log("STEP 5: Starting floor loading");
 
               await loadFloor();
 
-              console.log("STEP 5: Floor loading finished");
+              console.log("STEP 6: Floor loading finished");
           }
 
           if (elements.productResults) {
 
-              console.log("STEP 6: Starting merchandise loading");
+              console.log("STEP 7: Starting merchandise loading");
 
               await loadProducts();
 
-              console.log("STEP 7: Merchandise loading finished");
+              console.log("STEP 8: Merchandise loading finished");
           }
 
-          console.log("STEP 8: Initialization completed");
+          console.log("STEP 9: Initialization completed");
       }
+      console.log(
+            "SCOPE TEST 1 — initialize:",
+            typeof initialize
+      );
+  /* ========================================================
+    START APPLICATION
+    ======================================================== */
+  initialize().catch(error => {
 
-      /* ========================================================
-        START APPLICATION
-        ======================================================== */
-      initialize().catch(error => {
+      console.error(
+          "Merchandise initialization failed:",
+          error
+      );
 
-          console.error(
-              "Merchandise initialization failed:",
-              error
-          );
-
-      });
+  });
 })();
