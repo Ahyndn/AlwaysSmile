@@ -71,7 +71,7 @@ Django, vanilla js, css, tailwindcss, dummyJSON API, little SQlite, and renovati
 
 ### ~48 hrs, the final all features of the project will be presented and no extensions allowed for this project; For now, please speculate only; this has become extremely unstable.
 
-### ~72 hrs, the project will have the completed README.md and licenses.
+### ~72 hrs, the project will have the completed README.md, references and licenses.
 
 ## Installation and Usage
 
