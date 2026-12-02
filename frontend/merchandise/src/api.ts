@@ -65,6 +65,7 @@ export async function apiRequest<T>(
   const headers = new Headers(options.headers)
 
   headers.set('Accept', 'application/json')
+  headers.set('X-Requested-With', 'XMLHttpRequest')
 
   if (
     options.body &&

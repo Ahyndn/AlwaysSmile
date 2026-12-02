@@ -14,6 +14,8 @@
 
 {% block extra_js %}
 
+<meta name="csrf-token" content="{{ csrf_token }}">
+
 <script>
 window.MERCHANDISE_FLOORS = [
 {% for floor in floors %}
@@ -43,7 +45,6 @@ window.MERCHANDISE_URLS = {
     addFixtureProduct: "{% url 'dashboard:add_fixture_product' 999999 %}",
     updateFixtureProduct: "{% url 'dashboard:update_fixture_product' 999999 888888 %}",
     removeFixtureProduct: "{% url 'dashboard:remove_fixture_product' 999999 888888 %}",
-    reorderFixtureProducts: "{% url 'dashboard:reorder_fixture_products' 999999 %}",
 
     fixtureComponents: "{% url 'dashboard:fixture_components' 999999 %}",
     addFixtureComponent: "{% url 'dashboard:add_fixture_component' 999999 %}",

@@ -1504,7 +1504,8 @@ def merchandise_products(request):
         channel_codes = [channel.code for channel in channels]
 
         product_data.append({
-            "id": product.external_id,
+            "id": product.id,
+            "external_id": product.external_id,
             "title": product.title,
 
             # Product identification

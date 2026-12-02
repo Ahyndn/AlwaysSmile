@@ -5,7 +5,7 @@ import { apiRequest, merchandiseUrls, buildUrl } from './api'
 
 interface Product {
   id: number
-  external_id?: number
+  external_id?: number | null
 
   title: string
   description?: string
@@ -47,6 +47,12 @@ interface Product {
   is_available_in_store?: boolean
 }
 
+interface FixtureActionResponse {
+  success: boolean
+  error?: string
+  message?: string
+}
+
 interface PlanogramItem {
   id: number
   planogram_id: number
@@ -81,7 +87,6 @@ interface PlanogramItem {
   is_available_online: boolean
   is_available_in_store: boolean
 }
-
 
 interface PlanogramShelf {
   id: number
@@ -122,6 +127,18 @@ interface FixturePlanogram {
 
 const planogramData = ref<FixturePlanogram | null>(null)
 const planogramLoading = ref(false)
+
+// Fixture product controls
+
+const fixtureQuantities = ref<Record<number, number>>({})
+const fixtureFacings = ref<Record<number, number>>({})
+
+const addingProductId = ref<number | null>(null)
+
+const editingQuantity = ref<Record<number, number>>({})
+const editingFacings = ref<Record<number, number>>({})
+const updatingItemId = ref<number | null>(null)
+const removingItemId = ref<number | null>(null)
 
 interface FloorOption {
   id: number
@@ -303,6 +320,217 @@ function searchProducts() {
   searchTimer = setTimeout(() => {
     loadProducts()
   }, 350)
+}
+
+async function refreshPlanogram() {
+  if (!selectedFixture.value) return
+
+  await selectFixture(selectedFixture.value)
+}
+
+async function addProductToFixture(
+  externalId: number,
+  quantity = 1,
+  facings = 1
+) {
+  if (selectedFixture.value === null) {
+    floorError.value = 'Please select a fixture first.'
+    return
+  }
+
+  if (!Number.isInteger(externalId) || externalId < 1) {
+    floorError.value = 'Invalid external product ID.'
+    return
+  }
+
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    floorError.value = 'Quantity must be at least 1.'
+    return
+  }
+
+  if (!Number.isInteger(facings) || facings < 1) {
+    floorError.value = 'Facings must be at least 1.'
+    return
+  }
+
+  const fixtureId = selectedFixture.value
+
+  const url = buildUrl(
+    merchandiseUrls.addFixtureProduct,
+    fixtureId
+  )
+
+  try {
+    floorError.value = ''
+
+    function getCsrfToken(): string {
+        const cookie = document.cookie
+            .split('; ')
+            .find(row => row.startsWith('csrftoken='))
+
+        if (cookie) {
+            return decodeURIComponent(cookie.split('=')[1])
+        }
+
+        const input = document.querySelector<HTMLInputElement>(
+            '[name=csrfmiddlewaretoken]'
+        )
+
+        return input?.value || ''
+    }
+
+    const csrfToken = getCsrfToken()
+
+    if (!csrfToken) {
+        throw new Error('CSRF token not found. Please refresh the page.')
+    }
+
+    const response = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-CSRFToken': csrfToken,
+            'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: new URLSearchParams({
+            external_id: String(externalId),
+            quantity: String(quantity),
+            facings: String(facings),
+        }),
+    })
+
+    const result = await response.json()
+
+    if (!response.ok || !result.success) {
+    throw new Error(
+        result.error || 'Unable to add product to fixture.'
+    )
+    }
+
+    await refreshPlanogram()
+
+  } catch (err) {
+    floorError.value = err instanceof Error
+      ? err.message
+      : 'Unable to add product to fixture.'
+  }
+}
+
+async function handleAddProduct(product: Product) {
+  if (!product.external_id || product.external_id < 1) {
+    floorError.value = 'This product has no valid external ID.'
+    return
+  }
+
+  console.log('Selected product:', product)
+  console.log('External ID:', product.external_id)
+
+  const quantity = fixtureQuantities.value[product.id] ?? 1
+  const facings = fixtureFacings.value[product.id] ?? 1
+
+  addingProductId.value = product.id
+
+  try {
+    await addProductToFixture(
+      product.external_id,
+      quantity,
+      facings
+    )
+  } finally {
+    addingProductId.value = null
+  }
+}
+
+
+async function updateFixtureItem(
+  itemId: number,
+  quantity: number,
+  facings: number,
+  shelfId: number | null
+) {
+  if (!selectedFixture.value) return
+
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    floorError.value = 'Quantity must be at least 1.'
+    return
+  }
+
+  if (!Number.isInteger(facings) || facings < 1) {
+    floorError.value = 'Facings must be at least 1.'
+    return
+  }
+
+  updatingItemId.value = itemId
+  floorError.value = ''
+
+  try {
+    const url = buildUrl(
+      merchandiseUrls.updateFixtureProduct,
+      selectedFixture.value,
+      itemId
+    )
+
+    const response = await apiRequest<FixtureActionResponse>(url, {
+      method: 'POST',
+      body: new URLSearchParams({
+        quantity: String(quantity),
+        facings: String(facings),
+        shelf_id: shelfId === null ? 'null' : String(shelfId),
+      }),
+    })
+
+    if (!response.success) {
+      throw new Error(response.error || 'Unable to update product.')
+    }
+
+    await refreshPlanogram()
+
+  } catch (err) {
+    floorError.value = err instanceof Error
+      ? err.message
+      : 'Unable to update product.'
+
+  } finally {
+    updatingItemId.value = null
+  }
+}
+
+async function removeProductFromFixture(itemId: number) {
+  if (!selectedFixture.value) return
+
+  if (!window.confirm('Remove this product from the fixture?')) {
+    return
+  }
+
+  removingItemId.value = itemId
+  floorError.value = ''
+
+  try {
+    const url = buildUrl(
+      merchandiseUrls.removeFixtureProduct,
+      selectedFixture.value,
+      itemId
+    )
+
+    const response = await apiRequest<FixtureActionResponse>(url, {
+      method: 'POST',
+    })
+
+    if (!response.success) {
+      throw new Error(response.error || 'Unable to remove product.')
+    }
+
+    await refreshPlanogram()
+
+  } catch (err) {
+    floorError.value = err instanceof Error
+      ? err.message
+      : 'Unable to remove product.'
+
+  } finally {
+    removingItemId.value = null
+  }
 }
 
 onMounted(() => {
@@ -529,33 +757,91 @@ onUnmounted(() => {
                     >
 
                     <article
-                        v-for="item in shelf.items"
-                        :key="item.id"
-                        class="rounded-lg border border-gray-200 bg-white p-3"
+                    v-for="item in shelf.items"
+                    :key="item.id"
+                    class="rounded-lg border border-gray-200 bg-white p-3"
                     >
+                    <!-- PRODUCT IMAGE -->
 
-                        <div class="flex h-24 items-center justify-center">
+                    <div class="flex h-24 items-center justify-center">
                         <img
-                            v-if="item.thumbnail"
-                            :src="item.thumbnail"
-                            :alt="item.title"
-                            class="max-h-full max-w-full object-contain"
+                        v-if="item.thumbnail"
+                        :src="item.thumbnail"
+                        :alt="item.title"
+                        class="max-h-full max-w-full object-contain"
                         />
 
                         <span v-else class="text-xs text-gray-400">
-                            No image
+                        No image
                         </span>
-                        </div>
+                    </div>
 
-                        <h5 class="mt-2 text-sm font-semibold text-gray-800">
+                    <!-- PRODUCT DETAILS -->
+
+                    <h5 class="mt-2 text-sm font-semibold text-gray-800">
                         {{ item.title || 'Product' }}
-                        </h5>
+                    </h5>
 
-                        <div class="mt-2 space-y-1 text-xs text-gray-500">
-                        <p>Quantity: {{ item.quantity }}</p>
-                        <p>Facings: {{ item.facings }}</p>
+                    <div class="mt-2 space-y-1 text-xs text-gray-500">
                         <p>Position: {{ item.position + 1 }}</p>
-                        </div>
+                    </div>
+
+                    <!-- QUANTITY -->
+
+                    <div class="mt-3">
+                        <label class="text-xs font-medium text-gray-600">
+                        Quantity
+                        </label>
+
+                        <input
+                        v-model.number="editingQuantity[item.id]"
+                        type="number"
+                        min="1"
+                        class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                        />
+                    </div>
+
+                    <!-- FACINGS -->
+
+                    <div class="mt-2">
+                        <label class="text-xs font-medium text-gray-600">
+                        Facings
+                        </label>
+
+                        <input
+                        v-model.number="editingFacings[item.id]"
+                        type="number"
+                        min="1"
+                        class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                        />
+                    </div>
+
+                    <!-- UPDATE -->
+
+                    <button
+                        type="button"
+                        class="mt-3 w-full rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                        :disabled="updatingItemId === item.id"
+                        @click="updateFixtureItem(
+                        item.id,
+                        editingQuantity[item.id] ?? item.quantity,
+                        editingFacings[item.id] ?? item.facings,
+                        shelf.id
+                        )"
+                    >
+                        {{ updatingItemId === item.id ? 'Updating...' : 'Update Product' }}
+                    </button>
+
+                    <!-- REMOVE -->
+
+                    <button
+                        type="button"
+                        class="mt-2 w-full rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                        :disabled="removingItemId === item.id"
+                        @click="removeProductFromFixture(item.id)"
+                    >
+                        {{ removingItemId === item.id ? 'Removing...' : 'Remove Product' }}
+                    </button>
 
                     </article>
 
@@ -583,12 +869,35 @@ onUnmounted(() => {
                     <div
                     v-for="item in planogramData.unassigned_items"
                     :key="item.id"
-                    class="rounded-md bg-white p-3 text-sm"
+                    class="flex items-center justify-between gap-3 rounded-md bg-white p-3"
                     >
-                    {{ item.title || 'Product' }}
-                    <span class="text-gray-500">
-                        · Quantity: {{ item.quantity }}
-                    </span>
+                    <!-- PRODUCT INFORMATION -->
+
+                    <div>
+                        <p class="text-sm font-medium text-gray-800">
+                        {{ item.title || 'Product' }}
+                        </p>
+
+                        <p class="mt-1 text-xs text-gray-500">
+                        Quantity: {{ item.quantity }}
+                        </p>
+                    </div>
+
+                    <!-- REMOVE BUTTON -->
+
+                    <button
+                        type="button"
+                        :disabled="removingItemId === item.id"
+                        @click="removeProductFromFixture(item.id)"
+                        class="shrink-0 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        {{
+                        removingItemId === item.id
+                            ? 'Removing...'
+                            : 'Remove'
+                        }}
+                    </button>
+
                     </div>
                 </div>
                 </section>
@@ -889,6 +1198,68 @@ onUnmounted(() => {
             </div>
 
             </div>
+
+            <!-- ADD PRODUCT TO FIXTURE -->
+
+            <div class="mt-5 border-t border-gray-200 pt-4">
+
+            <h4 class="mb-3 text-sm font-semibold text-gray-900">
+                Add to Fixture
+            </h4>
+
+            <div class="space-y-3">
+
+                <div>
+                <label class="mb-1 block text-xs font-medium text-gray-600">
+                    Quantity
+                </label>
+
+                <input
+                    v-model.number="fixtureQuantities[product.id]"
+                    type="number"
+                    min="1"
+                    :max="product.stock || undefined"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                />
+                </div>
+
+                <div>
+                <label class="mb-1 block text-xs font-medium text-gray-600">
+                    Facings
+                </label>
+
+                <input
+                    v-model.number="fixtureFacings[product.id]"
+                    type="number"
+                    min="1"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                />
+                </div>
+
+                <button
+                type="button"
+                :disabled="selectedFixture === null || addingProductId === product.id"
+                @click="handleAddProduct(product)"
+                class="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                {{
+                    addingProductId === product.id
+                    ? 'Adding...'
+                    : 'Add to Selected Fixture'
+                }}
+                </button>
+
+                <p
+                v-if="selectedFixture === null"
+                class="text-xs text-amber-600"
+                >
+                Select a fixture above before adding this product.
+                </p>
+
+            </div>
+
+            </div>
+
 
           </div>
 

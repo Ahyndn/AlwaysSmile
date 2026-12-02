@@ -232,7 +232,11 @@ class ProductChannelPrice(models.Model):
         )
 
 class MerchandiseProduct(models.Model):
-    external_id = models.PositiveIntegerField(unique=True)
+    external_id = models.PositiveIntegerField(
+        unique=True,
+        null=True,
+        blank=True,
+    )
 
     title = models.CharField(max_length=250)
 
