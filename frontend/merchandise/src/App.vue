@@ -5,20 +5,69 @@ import { apiRequest, merchandiseUrls, buildUrl } from './api'
 
 interface Product {
   id: number
-  title: string
-  sku: string
-  barcode: string
   category: string
-  brand: string
-  price: string
-  weight: number
-  width: number
-  height: number
-  depth: number
-  thumbnail: string
+  title: string
+  brand?: string | null
+  sku?: string | null
+  barcode?: string | null
+  thumbnail?: string | null
+  price: number | string
   stock: number
 }
 
+interface PlanogramItem {
+  id: number
+  product?: {
+    id?: number
+    title?: string
+    thumbnail?: string
+    price?: string
+  }
+  quantity: number
+  facings: number
+  position: number
+  shelf_id: number | null
+}
+
+interface PlanogramShelf {
+  id: number
+  name: string
+  width: string
+  depth: string
+  height: string
+  position: number
+  items: PlanogramItem[]
+}
+
+interface FixturePlanogram {
+  success: boolean
+  fixture: {
+    id: number
+    name: string
+    type: string
+    width: string
+    depth: string
+  }
+  planogram_id: number | null
+  components: Array<{
+    id: number
+    name: string
+    type: string
+    width: string
+    depth: string
+    height: string
+    position: number
+  }>
+  total_components: number
+  shelves: PlanogramShelf[]
+  total_shelves: number
+  items: PlanogramItem[]
+  unassigned_items: PlanogramItem[]
+  total_items: number
+}
+
+const planogramData = ref<FixturePlanogram | null>(null)
+const planogramLoading = ref(false)
 
 interface FloorOption {
   id: number
@@ -66,11 +115,6 @@ const floorData = ref<FloorData | null>(null)
 const floorLoading = ref(false)
 const floorError = ref('')
 const selectedFixture = ref<number | null>(null)
-const planogramData = ref<{
-  fixture?: { name: string }
-  total_items?: number
-  total_shelves?: number
-} | null>(null)
 
 async function loadFloor() {
   if (!selectedFloorId.value) return
@@ -99,6 +143,7 @@ async function loadFloor() {
 async function selectFixture(id: number) {
   selectedFixture.value = id
   planogramData.value = null
+  planogramLoading.value = true
   floorError.value = ''
 
   try {
@@ -107,15 +152,13 @@ async function selectFixture(id: number) {
       id
     )
 
-    const response = await apiRequest<{
-      success: boolean
-      fixture: { name: string }
-      total_items: number
-      total_shelves: number
-    }>(url)
+    const response = await apiRequest<FixturePlanogram>(url)
 
-    // Ignore responses for fixtures no longer selected.
     if (selectedFixture.value !== id) return
+
+    if (!response.success) {
+      throw new Error('Unable to retrieve fixture planogram.')
+    }
 
     planogramData.value = response
 
@@ -125,6 +168,11 @@ async function selectFixture(id: number) {
     floorError.value = err instanceof Error
       ? err.message
       : 'Unable to load fixture planogram.'
+
+  } finally {
+    if (selectedFixture.value === id) {
+      planogramLoading.value = false
+    }
   }
 }
 
@@ -134,7 +182,7 @@ const selectedCategory = ref('All')
 const loading = ref(false)
 const error = ref('')
 
-const categories = computed(() => [
+const categories = computed<string[]>(() => [
   'All',
   ...new Set(products.value.map(p => p.category).filter(Boolean))
 ])
@@ -371,9 +419,152 @@ onUnmounted(() => {
         </div>
 
         <div
-          v-if="selectedFixture !== null"
-          class="mt-5 rounded-lg border border-blue-200 bg-blue-50 p-4"
-        >
+            v-if="selectedFixture !== null"
+            class="mt-6 rounded-xl border border-gray-200 bg-white p-5"
+            >
+            <div v-if="planogramLoading" class="py-10 text-center">
+                Loading fixture planogram...
+            </div>
+
+            <template v-else-if="planogramData">
+
+                <!-- FIXTURE HEADER -->
+
+                <div class="mb-6 border-b border-gray-200 pb-4">
+                <h3 class="text-xl font-bold text-gray-900">
+                    {{ planogramData.fixture.name }}
+                </h3>
+
+                <p class="mt-1 text-sm text-gray-500">
+                    Fixture ID: {{ planogramData.fixture.id }}
+                    · Shelves: {{ planogramData.total_shelves }}
+                    · Products: {{ planogramData.total_items }}
+                    · Components: {{ planogramData.total_components }}
+                </p>
+                </div>
+
+                <!-- SHELVES -->
+
+                <div class="space-y-5">
+
+                <section
+                    v-for="shelf in planogramData.shelves"
+                    :key="shelf.id"
+                    class="rounded-lg border border-gray-200 bg-gray-50 p-4"
+                >
+
+                    <div class="mb-4 flex items-center justify-between">
+                    <h4 class="font-semibold text-gray-800">
+                        {{ shelf.name }}
+                    </h4>
+
+                    <span class="text-xs text-gray-500">
+                        {{ shelf.items.length }} products
+                    </span>
+                    </div>
+
+                    <div
+                    v-if="shelf.items.length"
+                    class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
+                    >
+
+                    <article
+                        v-for="item in shelf.items"
+                        :key="item.id"
+                        class="rounded-lg border border-gray-200 bg-white p-3"
+                    >
+
+                        <div class="flex h-24 items-center justify-center">
+                        <img
+                            v-if="item.product?.thumbnail"
+                            :src="item.product.thumbnail"
+                            :alt="item.product.title || 'Product'"
+                            class="max-h-full max-w-full object-contain"
+                        />
+
+                        <span v-else class="text-xs text-gray-400">
+                            No image
+                        </span>
+                        </div>
+
+                        <h5 class="mt-2 text-sm font-semibold text-gray-800">
+                        {{ item.product?.title || 'Product' }}
+                        </h5>
+
+                        <div class="mt-2 space-y-1 text-xs text-gray-500">
+                        <p>Quantity: {{ item.quantity }}</p>
+                        <p>Facings: {{ item.facings }}</p>
+                        <p>Position: {{ item.position + 1 }}</p>
+                        </div>
+
+                    </article>
+
+                    </div>
+
+                    <p v-else class="text-sm text-gray-400">
+                    No products assigned to this shelf.
+                    </p>
+
+                </section>
+
+                </div>
+
+                <!-- UNASSIGNED PRODUCTS -->
+
+                <section
+                v-if="planogramData.unassigned_items.length"
+                class="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4"
+                >
+                <h4 class="font-semibold text-gray-800">
+                    Unassigned Products
+                </h4>
+
+                <div class="mt-3 space-y-2">
+                    <div
+                    v-for="item in planogramData.unassigned_items"
+                    :key="item.id"
+                    class="rounded-md bg-white p-3 text-sm"
+                    >
+                    {{ item.product?.title || 'Product' }}
+                    <span class="text-gray-500">
+                        · Quantity: {{ item.quantity }}
+                    </span>
+                    </div>
+                </div>
+                </section>
+
+                <!-- FIXTURE COMPONENTS -->
+
+                <section
+                v-if="planogramData.components.length"
+                class="mt-6 border-t border-gray-200 pt-5"
+                >
+                <h4 class="mb-3 font-semibold text-gray-800">
+                    Fixture Components
+                </h4>
+
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div
+                    v-for="component in planogramData.components"
+                    :key="component.id"
+                    class="rounded-lg border border-gray-200 p-3"
+                    >
+                    <p class="font-medium text-gray-800">
+                        {{ component.name }}
+                    </p>
+
+                    <p class="mt-1 text-xs text-gray-500">
+                        {{ component.type }}
+                        · {{ component.width }} ×
+                        {{ component.depth }} ×
+                        {{ component.height }}
+                    </p>
+                    </div>
+                </div>
+                </section>
+
+            </template>
+            </div>
           <h3 class="font-semibold text-gray-900">
             Selected fixture
           </h3>
@@ -391,7 +582,6 @@ onUnmounted(() => {
             Loading fixture planogram...
           </p>
         </div>
-      </div>
     </section>
 
     <!-- MERCHANDISE PRICE AND PLANOGRAM PLANNER -->
