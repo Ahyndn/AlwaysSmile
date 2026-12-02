@@ -5,16 +5,47 @@ import { apiRequest, merchandiseUrls, buildUrl } from './api'
 
 interface Product {
   id: number
-  category: string
+  external_id?: number
+
   title: string
+  description?: string
+
+  category: string
   brand?: string | null
+
   sku?: string | null
   barcode?: string | null
-  thumbnail?: string | null
-  price: number | string
-  stock: number
-}
 
+  thumbnail?: string | null
+
+  // Original API pricing
+  price: number | string
+  original_price?: number | string
+
+  // Discount pricing
+  api_discount_percentage?: number | string
+  api_discount_price?: number | string
+
+  // AlwaysSmile pricing
+  selling_price?: number | string | null
+  effective_price?: number | string
+  actual_discount_percentage?: number | string
+
+  // Physical dimensions
+  weight?: number | string
+  width?: number | string
+  height?: number | string
+  depth?: number | string
+
+  // Inventory
+  stock: number
+  available?: boolean
+
+  // Sales channels
+  sales_channels?: string[]
+  is_available_online?: boolean
+  is_available_in_store?: boolean
+}
 
 interface PlanogramItem {
   id: number
@@ -210,31 +241,27 @@ const categories = computed<string[]>(() => [
   ...new Set(products.value.map(p => p.category).filter(Boolean))
 ])
 
+// Django handles text searching.
+// Vue only applies the selected category filter.
 const filteredProducts = computed(() => {
-  let result = products.value
-
-  if (selectedCategory.value !== 'All') {
-    result = result.filter(
-      p => p.category === selectedCategory.value
-    )
+  if (selectedCategory.value === 'All') {
+    return products.value
   }
 
-  const query = search.value.trim().toLowerCase()
-
-  if (query) {
-    result = result.filter(p =>
-      [
-        p.title,
-        p.brand,
-        p.category,
-        p.sku,
-        p.barcode
-      ].some(value => value?.toLowerCase().includes(query))
-    )
-  }
-
-  return result
+  return products.value.filter(
+    p => p.category === selectedCategory.value
+  )
 })
+
+function formatPrice(value: number | string | null | undefined): string {
+  const amount = Number(value ?? 0)
+
+  if (!Number.isFinite(amount)) {
+    return '0.00'
+  }
+
+  return amount.toFixed(2)
+}
 
 async function loadProducts() {
   loading.value = true
@@ -247,11 +274,18 @@ async function loadProducts() {
       params.set('search', search.value.trim())
     }
 
-    const url = `${merchandiseUrls.products}?${params}`
+    const query = params.toString()
+
+    const url = query
+      ? `${merchandiseUrls.products}?${query}`
+      : merchandiseUrls.products
 
     const response = await apiRequest<{ products: Product[] }>(url)
 
-    products.value = response.products
+    products.value = Array.isArray(response.products)
+      ? response.products
+      : []
+
   } catch (err) {
     error.value = err instanceof Error
       ? err.message
@@ -265,7 +299,10 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 function searchProducts() {
   if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(loadProducts, 350)
+
+  searchTimer = setTimeout(() => {
+    loadProducts()
+  }, 350)
 }
 
 onMounted(() => {
@@ -738,30 +775,118 @@ onUnmounted(() => {
 
             <div class="border-t border-gray-100 pt-3">
 
-              <p class="text-lg font-bold text-blue-700">
-                ${{ Number(product.price).toFixed(2) }}
-              </p>
+            <!-- Original price -->
 
-              <div class="mt-3 flex items-center justify-between text-sm">
-                <span class="text-gray-500">Stock</span>
+            <div class="flex items-center justify-between text-sm">
+                <span class="text-gray-500">Original price</span>
+
+                <span class="font-medium text-gray-700">
+                ${{ formatPrice(product.original_price ?? product.price) }}
+                </span>
+            </div>
+
+            <!-- API discount -->
+
+            <div class="mt-2 flex items-center justify-between text-sm">
+                <span class="text-gray-500">API discount</span>
+
+                <span class="font-medium text-green-700">
+                {{ formatPrice(product.api_discount_percentage) }}%
+                </span>
+            </div>
+
+            <div class="mt-2 flex items-center justify-between text-sm">
+                <span class="text-gray-500">API discounted price</span>
+
+                <span class="font-medium text-gray-700">
+                ${{ formatPrice(product.api_discount_price) }}
+                </span>
+            </div>
+
+            <!-- AlwaysSmile selling price -->
+
+            <div class="mt-3 rounded-lg bg-blue-50 p-3">
+
+                <p class="text-xs font-medium uppercase tracking-wide text-blue-600">
+                Effective selling price
+                </p>
+
+                <p class="mt-1 text-2xl font-bold text-blue-800">
+                ${{ formatPrice(product.effective_price ?? product.api_discount_price) }}
+                </p>
+
+                <p class="mt-1 text-xs text-blue-600">
+                Actual discount:
+                {{ formatPrice(product.actual_discount_percentage) }}%
+                </p>
+
+                <p class="mt-1 text-xs text-gray-500">
+                {{ product.selling_price !== null &&
+                    product.selling_price !== undefined
+                    ? 'AlwaysSmile price override'
+                    : 'Using API discounted price'
+                }}
+                </p>
+
+            </div>
+
+            <!-- Inventory -->
+
+            <div class="mt-3 flex items-center justify-between text-sm">
+                <span class="text-gray-500">Total stock</span>
+
                 <span class="font-medium text-gray-900">
-                  {{ product.stock }}
+                {{ product.stock }}
                 </span>
-              </div>
+            </div>
 
-              <div class="mt-2 flex items-center justify-between text-sm">
+            <!-- Sales channels -->
+
+            <div class="mt-3 flex flex-wrap gap-2">
+
+                <span
+                v-if="product.is_available_in_store"
+                class="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700"
+                >
+                In-store
+                </span>
+
+                <span
+                v-if="product.is_available_online"
+                class="rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700"
+                >
+                Online
+                </span>
+
+                <span
+                v-if="!product.is_available_in_store &&
+                        !product.is_available_online"
+                class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-500"
+                >
+                No sales channel assigned
+                </span>
+
+            </div>
+
+            <!-- SKU -->
+
+            <div class="mt-3 flex items-center justify-between text-sm">
                 <span class="text-gray-500">SKU</span>
-                <span class="font-medium text-gray-700">
-                  {{ product.sku || 'N/A' }}
-                </span>
-              </div>
 
-              <div class="mt-2 flex items-center justify-between text-sm">
-                <span class="text-gray-500">Barcode</span>
                 <span class="font-medium text-gray-700">
-                  {{ product.barcode || 'N/A' }}
+                {{ product.sku || 'N/A' }}
                 </span>
-              </div>
+            </div>
+
+            <!-- Barcode -->
+
+            <div class="mt-2 flex items-center justify-between text-sm">
+                <span class="text-gray-500">Barcode</span>
+
+                <span class="font-medium text-gray-700">
+                {{ product.barcode || 'N/A' }}
+                </span>
+            </div>
 
             </div>
 

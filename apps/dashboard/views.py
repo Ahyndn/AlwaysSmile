@@ -1489,40 +1489,80 @@ def merchandise_floor_data(request, floor_id):
 def merchandise_products(request):
     search = request.GET.get("search", "").strip()[:100]
 
-    products = get_products(search)[:100]
+    products = get_products(search)
 
-    return JsonResponse(
-        {
-            "products": [
-                {
-                    "id": product.external_id,
-                    "title": product.title,
+    # Efficiently load sales channels without individual queries
+    # for every product.
+    from django.db.models import prefetch_related_objects
 
-                    # Product identification
-                    "sku": product.sku or "",
-                    "barcode": product.barcode or "",
+    prefetch_related_objects(products, "sales_channels")
 
-                    # Product information
-                    "category": product.category,
-                    "brand": product.brand,
+    product_data = []
 
-                    # Pricing
-                    "price": str(product.price),
+    for product in products:
+        channels = list(product.sales_channels.all())
+        channel_codes = [channel.code for channel in channels]
 
-                    # Physical dimensions
-                    "weight": float(product.weight),
-                    "width": float(product.width),
-                    "height": float(product.height),
-                    "depth": float(product.depth),
+        product_data.append({
+            "id": product.external_id,
+            "title": product.title,
 
-                    # Inventory and images
-                    "thumbnail": product.thumbnail,
-                    "stock": product.stock,
-                }
-                for product in products
-            ]
-        }
-    )
+            # Product identification
+            "sku": product.sku or "",
+            "barcode": product.barcode or "",
+
+            # Product information
+            "category": product.category,
+            "brand": product.brand,
+
+            # Pricing
+            "price": str(product.price),
+            "original_price": str(product.price),
+            "api_discount_percentage": str(
+                product.api_discount_percentage
+            ),
+            "api_discount_price": str(
+                product.api_discount_price
+            ),
+            "selling_price": (
+                str(product.selling_price)
+                if product.selling_price is not None
+                else None
+            ),
+            "effective_price": str(product.effective_price),
+            "actual_discount_percentage": str(
+                product.actual_discount_percentage
+            ),
+
+            # Physical dimensions
+            "weight": float(product.weight),
+            "width": float(product.width),
+            "height": float(product.height),
+            "depth": float(product.depth),
+
+            # Inventory
+            "stock": product.stock,
+            "available": product.stock > 0,
+
+            # Sales channels
+            "sales_channels": channel_codes,
+            "is_available_in_store": (
+                "in_person" in channel_codes
+            ),
+            "is_available_online": any(
+                code in ["online", "mobile"]
+                for code in channel_codes
+            ),
+
+            # Images
+            "thumbnail": product.thumbnail,
+        })
+
+    return JsonResponse({
+        "products": product_data,
+        "count": len(product_data),
+    })
+
 
 
 def fixture_error_response(error):
