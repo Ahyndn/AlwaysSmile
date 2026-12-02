@@ -1,0 +1,45 @@
+
+/* Merchandise application only */
+
+.merchandise-app {
+    width: 100%;
+    color: #111827;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: left;
+}
+
+.merchandise-app *,
+.merchandise-app *::before,
+.merchandise-app *::after {
+    box-sizing: border-box;
+}
+
+.merchandise-app h1,
+.merchandise-app h2,
+.merchandise-app h3,
+.merchandise-app p {
+    font-family: inherit;
+}
+
+.merchandise-app h1 {
+    font-size: 24px;
+    line-height: 1.3;
+    font-weight: 700;
+    letter-spacing: normal;
+    margin: 0;
+}
+
+.merchandise-app h2 {
+    font-size: 16px;
+    line-height: 1.5;
+    font-weight: 600;
+    margin: 0;
+}
+
+.merchandise-app button,
+.merchandise-app input,
+.merchandise-app select {
+    font: inherit;
+}

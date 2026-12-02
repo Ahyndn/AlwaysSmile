@@ -1,4 +1,4 @@
-
+﻿
 (() => {
     "use strict";
     console.log("ALWAYSSMILE MERCHANDISE JS LOADED");

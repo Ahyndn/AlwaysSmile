@@ -171,6 +171,7 @@ def normalize_product(item):
     ),
 
     "price": decimal_value(item.get("price")),
+    "api_discount_percentage": decimal_value(item.get("discountPercentage")),
     "weight": decimal_value(item.get("weight")),
     "width": decimal_value(dimensions.get("width")),
     "height": decimal_value(dimensions.get("height")),
