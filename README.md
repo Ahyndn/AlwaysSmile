@@ -23,14 +23,14 @@ This is an active development repository and is not yet a finalized production r
 - Application architecture and implementation details may change.
 - Existing database records and application functionality should be preserved when extending the system.
 
-Message from the developer:
+### Message from the developer & Timeline of 10 page application:
 
 Not finished yet, will update when it's finished for usage (it's not a product, an open-sourced  demo and even template only).
 
-Currently done: Logistics Dashboard, Customer Review Dashboard, Inventory Dashboard, Overview Dashboard.
+### Currently done (total time used: ~ 1 week, 9 pages of application): Logistics Dashboard, Customer Review Dashboard, Inventory Dashboard, Overview Dashboard.
 
-Trying to finish (hardest part of this entire development, total of 2 things left to finish):
-1. Merchandise Planogram Integration
+### Trying to finish (total of 2 things left to finish for 1 page, total time used so far:  ~1.5 weeks of application):
+1. Merchandise Planogram Integration (still incomplete - Update at approx. 24 hrs)
 This feature idea:
     1. Add/Delete a fixture to the location (multi-location setting), information still saved for users
     2. Continue browsing throughout, final save when ready
@@ -38,7 +38,7 @@ This feature idea:
     4. Continue browsing throughout, final save when ready
     5. 2-Way Compatibility with the price planner, can set the price while placing to location or taking it off the location. Also aware of an omni-channel business.
 
-2. Price Planning Tool, a catalogue combined with ability to set prices for an omni-channel business
+2. Price Planning Tool, a catalogue combined with ability to set prices for an omni-channel business (still incomplete - Update at approx. 24 hrs)
     1. 2-Way Compatibility with the planogram, can set the price while placing to location or taking it off the location. Also aware of an omni-channel business.
     2. Save/Delete a product price, with all information still saved for users
     3. Continue browsing throughout, final save when ready
@@ -57,6 +57,8 @@ Even with **two AIs (GPT-6 & duckduckai (GPT-6))** [see references], the project
 
 The project tech stack currently: tailwindcss (with pytailwind and django-tailwind), django, shadcn-django, renovation, numpy, pandas, plotly.js, plotly, dummyJSON, hyperUI, vanilla js, and css [see references].
 
+### Update Approx. 24 hrs: tech stack for only the single page now included: vue.js and typescript.
+
 ## Remains:
 1. The project final state has to be presented regardless of level of completion.
 
@@ -65,6 +67,8 @@ The project tech stack currently: tailwindcss (with pytailwind and django-tailwi
 ### This has been very unusual experience where with this tech stack for only 1 page with 2 AIs [see references], it has reached this stage.
 
 3. The project directory is confusing and messy. Any/general speculation is welcome.
+
+### Cleaned
 
 The mess included:
 1. Baks files
