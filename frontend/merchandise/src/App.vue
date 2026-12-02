@@ -1,7 +1,7 @@
-
+﻿
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { apiRequest, merchandiseUrls } from './api'
+import { apiRequest, merchandiseUrls, buildUrl } from './api'
 
 interface Product {
   id: number
@@ -17,6 +17,115 @@ interface Product {
   depth: number
   thumbnail: string
   stock: number
+}
+
+
+interface FloorOption {
+  id: number
+  number: number
+  name: string
+}
+
+interface FloorData {
+  floor: {
+    id: number
+    name: string
+    width: number
+    height: number
+  }
+  rooms: Array<{
+    id: number
+    name: string
+    x: number
+    y: number
+    width: number
+    height: number
+    color: string
+  }>
+  fixtures: Array<{
+    id: number
+    name: string
+    type: string
+    x: number
+    y: number
+    width: number
+    depth: number
+    room_id: number | null
+  }>
+}
+
+const floors = (
+  window as Window & { MERCHANDISE_FLOORS?: FloorOption[] }
+).MERCHANDISE_FLOORS ?? []
+
+const selectedFloorId = ref<number | null>(
+  floors[0]?.id ?? null
+)
+
+const floorData = ref<FloorData | null>(null)
+const floorLoading = ref(false)
+const floorError = ref('')
+const selectedFixture = ref<number | null>(null)
+const planogramData = ref<{
+  fixture?: { name: string }
+  total_items?: number
+  total_shelves?: number
+} | null>(null)
+
+async function loadFloor() {
+  if (!selectedFloorId.value) return
+
+  floorLoading.value = true
+  floorError.value = ''
+  selectedFixture.value = null
+  planogramData.value = null
+
+  try {
+    const url = buildUrl(
+      merchandiseUrls.floor,
+      selectedFloorId.value
+    )
+
+    floorData.value = await apiRequest<FloorData>(url)
+  } catch (err) {
+    floorError.value = err instanceof Error
+      ? err.message
+      : 'Unable to load floor.'
+  } finally {
+    floorLoading.value = false
+  }
+}
+
+async function selectFixture(id: number) {
+  selectedFixture.value = id
+  planogramData.value = null
+  floorError.value = ''
+
+  try {
+    const url = buildUrl(
+      merchandiseUrls.fixturePlanogram,
+      id
+    )
+
+    const response = await apiRequest<{
+      success: boolean
+      fixture: { name: string }
+      total_items: number
+      total_shelves: number
+    }>(url)
+
+    // Ignore responses for fixtures no longer selected.
+    if (selectedFixture.value !== id) return
+
+    planogramData.value = response
+
+  } catch (err) {
+    if (selectedFixture.value !== id) return
+
+    floorError.value = err instanceof Error
+      ? err.message
+      : 'Unable to load fixture planogram.'
+  }
 }
 
 const products = ref<Product[]>([])
@@ -88,7 +197,10 @@ function searchProducts() {
   searchTimer = setTimeout(loadProducts, 350)
 }
 
-onMounted(loadProducts)
+onMounted(() => {
+  loadProducts()
+  loadFloor()
+})
 
 onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer)
@@ -147,13 +259,148 @@ onUnmounted(() => {
       </button>
     </div>
 
-    <!-- MERCHANDISE CATALOGUE -->
+    <!-- ARCHITECTURAL FLOOR PLAN -->
+
+    <section class="rounded-xl border border-gray-200 bg-white p-6">
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg font-bold text-gray-900">
+            Architectural Floor Plan
+          </h2>
+          <p class="text-sm text-gray-500">
+            Select a fixture to inspect its planogram.
+          </p>
+        </div>
+
+        <select
+          v-model.number="selectedFloorId"
+          @change="loadFloor"
+          class="rounded-lg border border-gray-300 px-4 py-2 text-sm"
+          aria-label="Select floor"
+        >
+          <option v-for="floor in floors" :key="floor.id" :value="floor.id">
+            {{ floor.name }}
+          </option>
+        </select>
+      </div>
+
+      <p v-if="floorLoading" class="py-8 text-center text-gray-500">
+        Loading architectural floor plan...
+      </p>
+
+      <p v-if="floorError" class="mb-4 text-sm text-red-600">
+        {{ floorError }}
+      </p>
+
+      <div v-if="floorData && !floorLoading">
+        <div class="mb-3 flex flex-wrap gap-4 text-sm text-gray-600">
+          <span>
+            Floor width: {{ floorData.floor.width }}
+          </span>
+          <span>
+            Floor height: {{ floorData.floor.height }}
+          </span>
+          <span>
+            Rooms: {{ floorData.rooms.length }}
+          </span>
+          <span>
+            Fixtures: {{ floorData.fixtures.length }}
+          </span>
+        </div>
+
+        <div class="overflow-auto rounded-lg border bg-gray-50 p-2">
+          <svg
+            :viewBox="`0 0 ${floorData.floor.width} ${floorData.floor.height}`"
+            width="100%"
+            style="min-width: 500px; max-height: 650px; display: block;"
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label="Architectural floor plan"
+          >
+            <rect
+              x="0"
+              y="0"
+              :width="floorData.floor.width"
+              :height="floorData.floor.height"
+              fill="white"
+              stroke="#374151"
+              stroke-width="0.12"
+            />
+
+            <g v-for="room in floorData.rooms" :key="room.id">
+              <rect
+                :x="room.x"
+                :y="room.y"
+                :width="room.width"
+                :height="room.height"
+                :fill="room.color || '#E5E7EB'"
+                stroke="#64748b"
+                stroke-width="0.10"
+              />
+              <text
+                :x="room.x + room.width / 2"
+                :y="room.y + room.height / 2"
+                text-anchor="middle"
+                dominant-baseline="middle"
+                font-size="0.65"
+                fill="#374151"
+              >
+                {{ room.name }}
+              </text>
+            </g>
+
+            <g
+              v-for="fixture in floorData.fixtures"
+              :key="fixture.id"
+              @click="selectFixture(fixture.id)"
+              style="cursor: pointer"
+            >
+              <rect
+                :x="fixture.x"
+                :y="fixture.y"
+                :width="fixture.width"
+                :height="fixture.depth"
+                :fill="selectedFixture === fixture.id ? '#2563eb' : '#64748b'"
+                :stroke="selectedFixture === fixture.id ? '#1d4ed8' : '#334155'"
+                stroke-width="0.12"
+                rx="0.08"
+              />
+              <title>{{ fixture.name }}</title>
+            </g>
+          </svg>
+        </div>
+
+        <div
+          v-if="selectedFixture !== null"
+          class="mt-5 rounded-lg border border-blue-200 bg-blue-50 p-4"
+        >
+          <h3 class="font-semibold text-gray-900">
+            Selected fixture
+          </h3>
+
+          <p class="mt-2 text-sm text-gray-600">
+            Fixture ID: {{ selectedFixture }}
+          </p>
+
+          <p v-if="planogramData" class="mt-2 text-sm text-gray-700">
+            Shelves: {{ planogramData.total_shelves ?? 0 }}
+            · Products: {{ planogramData.total_items ?? 0 }}
+          </p>
+
+          <p v-else class="mt-2 text-sm text-gray-500">
+            Loading fixture planogram...
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- MERCHANDISE PRICE AND PLANOGRAM PLANNER -->
 
     <section class="rounded-xl border border-gray-200 bg-white p-6">
 
       <div class="mb-6">
         <h2 class="text-lg font-bold text-gray-900">
-          Merchandise Catalogue
+          Merchandise Price and Planogram Planner
         </h2>
 
         <p class="mt-1 text-sm text-gray-500">
@@ -330,3 +577,4 @@ onUnmounted(() => {
 
   </main>
 </template>
+
