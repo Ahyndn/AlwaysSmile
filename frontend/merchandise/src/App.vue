@@ -15,19 +15,42 @@ interface Product {
   stock: number
 }
 
+
 interface PlanogramItem {
   id: number
-  product?: {
-    id?: number
-    title?: string
-    thumbnail?: string
-    price?: string
-  }
+  planogram_id: number
+
+  product_id: number
+  external_id?: string | null
+
+  title: string
+  sku: string
+  barcode: string
+
+  category: string
+  brand: string
+
+  price: string
+  total_price: string
+
+  weight: number
+  width: number
+  height: number
+  depth: number
+
+  thumbnail: string | null
+  stock: number
+
   quantity: number
   facings: number
   position: number
   shelf_id: number | null
+
+  sales_channels: string[]
+  is_available_online: boolean
+  is_available_in_store: boolean
 }
+
 
 interface PlanogramShelf {
   id: number
@@ -476,9 +499,9 @@ onUnmounted(() => {
 
                         <div class="flex h-24 items-center justify-center">
                         <img
-                            v-if="item.product?.thumbnail"
-                            :src="item.product.thumbnail"
-                            :alt="item.product.title || 'Product'"
+                            v-if="item.thumbnail"
+                            :src="item.thumbnail"
+                            :alt="item.title"
                             class="max-h-full max-w-full object-contain"
                         />
 
@@ -488,7 +511,7 @@ onUnmounted(() => {
                         </div>
 
                         <h5 class="mt-2 text-sm font-semibold text-gray-800">
-                        {{ item.product?.title || 'Product' }}
+                        {{ item.title || 'Product' }}
                         </h5>
 
                         <div class="mt-2 space-y-1 text-xs text-gray-500">
@@ -525,7 +548,7 @@ onUnmounted(() => {
                     :key="item.id"
                     class="rounded-md bg-white p-3 text-sm"
                     >
-                    {{ item.product?.title || 'Product' }}
+                    {{ item.title || 'Product' }}
                     <span class="text-gray-500">
                         · Quantity: {{ item.quantity }}
                     </span>
