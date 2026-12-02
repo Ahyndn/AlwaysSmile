@@ -106,11 +106,11 @@ Ultimately, the project should not be messy and it should be fully completed bec
 
 ### ~48 hrs, all the final features of the project will be presented and no extensions allowed for this project; For now, please speculate only; this has become extremely unstable.
 
-### ~48 hrs, there may be the final main branch with 2 commits: Apporx24hrs and Approx48hrs.
+### ~48 hrs, there may be the final main branch with 2 commits: Approx24hrs and Approx48hrs.
 
 ### ~72 hrs after that ~48 hrs, the project will have the completed README.md, references and licenses.
 
-### Final main branch may have 3 commits: Apporx24hrs, Approx48hrs, PostApprox72hrs.
+### Final main branch may have 3 commits: Approx24hrs, Approx48hrs, PostApprox72hrs.
 
 ## References and Acknowledgements
 
