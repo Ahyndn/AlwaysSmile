@@ -9,9 +9,14 @@ export interface MerchandiseUrls {
   deleteItem: string
   exportFloor: string
   fixturePlanogram: string
+  addFixtureProduct: string
   updateFixtureProduct: string
   removeFixtureProduct: string
   reorderFixtureProducts: string
+  fixtureComponents: string
+  addFixtureComponent: string
+  updateFixtureComponent: string
+  deleteFixtureComponent: string
 }
 
 declare global {

@@ -140,6 +140,7 @@ def synchronize_product_catalog(request):
 @require_POST
 def add_fixture_product(request, fixture_id):
     fixture = get_fixture_or_404(fixture_id)
+    ajax = is_ajax_request(request)
 
     try:
         external_id = request.POST.get("external_id", "")
@@ -156,16 +157,30 @@ def add_fixture_product(request, fixture_id):
             facings=request.POST.get("facings", "1"),
         )
 
-        messages.success(
-            request,
-            f"{item.product.title} added to {fixture.name}.",
-        )
+        message = f"{item.product.title} added to {fixture.name}."
+
+        if ajax:
+            return JsonResponse({
+                "success": True,
+                "item": serialize_planogram_item(item),
+                "message": message,
+            }, status=201)
+
+        messages.success(request, message)
 
     except ValidationError as exc:
+        if ajax:
+            return JsonResponse({
+                "success": False,
+                "error": str(exc),
+            }, status=400)
+
         messages.error(request, str(exc))
 
-    return redirect("fixture_planogram", fixture_id=fixture.id)
-
+    return redirect(
+        "fixture_planogram",
+        fixture_id=fixture.id,
+    )
 
 # ============================================================
 # REMOVE PRODUCT FROM FIXTURE

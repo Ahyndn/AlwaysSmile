@@ -24,6 +24,7 @@ window.MERCHANDISE_FLOORS = [
     }{% if not forloop.last %},{% endif %}
 {% endfor %}
 ];
+
 window.MERCHANDISE_URLS = {
     floor: "{% url 'dashboard:merchandise_floor_data' 999999 %}",
     products: "{% url 'dashboard:merchandise_products' %}",
@@ -39,10 +40,17 @@ window.MERCHANDISE_URLS = {
 
     fixturePlanogram: "{% url 'dashboard:fixture_planogram_data' 999999 %}",
 
+    addFixtureProduct: "{% url 'dashboard:add_fixture_product' 999999 %}",
     updateFixtureProduct: "{% url 'dashboard:update_fixture_product' 999999 888888 %}",
     removeFixtureProduct: "{% url 'dashboard:remove_fixture_product' 999999 888888 %}",
-    reorderFixtureProducts: "{% url 'dashboard:reorder_fixture_products' 999999 %}"
+    reorderFixtureProducts: "{% url 'dashboard:reorder_fixture_products' 999999 %}",
+
+    fixtureComponents: "{% url 'dashboard:fixture_components' 999999 %}",
+    addFixtureComponent: "{% url 'dashboard:add_fixture_component' 999999 %}",
+    updateFixtureComponent: "{% url 'dashboard:update_fixture_component' 999999 888888 %}",
+    deleteFixtureComponent: "{% url 'dashboard:delete_fixture_component' 999999 888888 %}"
 };
+
 </script>
 
 <link rel="stylesheet" href="{% static 'merchandise/assets/index.css' %}">
