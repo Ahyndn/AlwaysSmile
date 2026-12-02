@@ -1,4 +1,4 @@
-
+﻿
 {% extends "base.html" %}
 {% load static %}
 
@@ -15,6 +15,15 @@
 {% block extra_js %}
 
 <script>
+window.MERCHANDISE_FLOORS = [
+{% for floor in floors %}
+    {
+        id: {{ floor.id }},
+        number: {{ floor.number }},
+        name: "{{ floor.name|escapejs }}"
+    }{% if not forloop.last %},{% endif %}
+{% endfor %}
+];
 window.MERCHANDISE_URLS = {
     floor: "{% url 'dashboard:merchandise_floor_data' 999999 %}",
     products: "{% url 'dashboard:merchandise_products' %}",
@@ -40,3 +49,4 @@ window.MERCHANDISE_URLS = {
 <script type="module" src="{% static 'merchandise/assets/merchandise.js' %}"></script>
 
 {% endblock extra_js %}
+

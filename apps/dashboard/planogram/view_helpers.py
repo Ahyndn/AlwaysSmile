@@ -1,4 +1,4 @@
-
+﻿
 """
 Shared helpers for planogram views.
 
@@ -14,7 +14,7 @@ from django.shortcuts import get_object_or_404
 from apps.dashboard.models import Fixture
 
 
-def get_fixture_or_404(fixture_id, *, select_related=None):
+def get_fixture_or_404(fixture_id, *, select_related=None, prefetch_related=None):
     """
     Retrieve a fixture or return HTTP 404.
     """
@@ -23,6 +23,9 @@ def get_fixture_or_404(fixture_id, *, select_related=None):
 
     if select_related:
         queryset = queryset.select_related(*select_related)
+
+    if prefetch_related:
+        queryset = queryset.prefetch_related(*prefetch_related)
 
     return get_object_or_404(
         queryset,
@@ -71,3 +74,4 @@ def json_error(error, *, status=400):
         },
         status=status,
     )
+

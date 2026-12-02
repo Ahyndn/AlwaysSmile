@@ -442,7 +442,7 @@ def create_fixture(floor, data):
     fixture_data.setdefault("depth", defaults["depth"])
 
     # Use supplied components when provided.
-    # Otherwise use the fixture-type defaults.
+    # Otherwise use fixture-type defaults.
     raw_components = (
         supplied_components
         if supplied_components is not None

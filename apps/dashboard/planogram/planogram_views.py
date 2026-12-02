@@ -1,4 +1,4 @@
-
+﻿
 """
 AlwaysSmile - Planogram Views.
 
@@ -79,13 +79,16 @@ def planogram_dashboard(request):
 # FIXTURE PLANOGRAM PAGE
 # ============================================================
 
+
 def fixture_planogram(request, fixture_id):
     fixture = get_fixture_or_404(
         fixture_id,
         select_related=("floor", "floor__building"),
     )
 
-    planogram = get_fixture_planogram(fixture)
+    # Initialize an empty planogram if one does not exist.
+    planogram = get_or_create_planogram(fixture)
+
     items = planogram.items.select_related("product").order_by(
         "position", "id"
     )
@@ -96,6 +99,7 @@ def fixture_planogram(request, fixture_id):
         "planogram_items": items,
         "total_products": items.count(),
     })
+
 
 
 # ============================================================
@@ -311,7 +315,7 @@ def fixture_planogram_data(request, fixture_id):
         for item in planogram.items.select_related(
             "product", "shelf"
         ).order_by("position", "id")
-    ]
+    ] if planogram else []
 
     assigned = {}
 
@@ -355,7 +359,7 @@ def fixture_planogram_data(request, fixture_id):
             "depth": str(fixture.depth),
             "color": fixture.color,
         },
-        "planogram_id": planogram.id,
+        "planogram_id": planogram.id if planogram else None,
         "components": components,
         "total_components": len(components),
         "shelves": shelves,
@@ -595,3 +599,5 @@ def reorder_fixture_products(request, fixture_id):
 
     except ValidationError as exc:
         return json_error(str(exc), status=400)
+
+
