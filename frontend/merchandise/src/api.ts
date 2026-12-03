@@ -67,11 +67,9 @@ export async function apiRequest<T>(
   headers.set('Accept', 'application/json')
   headers.set('X-Requested-With', 'XMLHttpRequest')
 
-  if (
-    options.body &&
-    !(options.body instanceof FormData) &&
-    !headers.has('Content-Type')
-  ) {
+  if (options.body instanceof URLSearchParams) {
+    headers.set('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8')
+  } else if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
