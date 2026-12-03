@@ -438,6 +438,14 @@ class PlanogramItem(models.Model):
         related_name="planogram_items",
     )
 
+    component = models.ForeignKey(
+        FixtureComponent,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="planogram_items",
+    )
+
     quantity = models.PositiveIntegerField(default=1)
 
     facings = models.PositiveIntegerField(default=1)

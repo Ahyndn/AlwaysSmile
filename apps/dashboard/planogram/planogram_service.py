@@ -20,6 +20,7 @@ from django.db.models import Count, Sum
 
 from apps.dashboard.models import (
     Fixture,
+    FixtureComponent,
     MerchandiseProduct,
     Planogram,
     PlanogramItem,
@@ -37,6 +38,7 @@ ALLOWED_ITEM_FIELDS = {
     "quantity",
     "facings",
     "position",
+    "component_id",
 }
 
 
@@ -388,6 +390,7 @@ def update_planogram_item(item, data):
     Update an item's quantity, facings or position.
 
     Only explicitly supplied fields are modified.
+    Existing shelf assignments are preserved.
     """
 
     validate_planogram_item(item)
@@ -415,7 +418,9 @@ def update_planogram_item(item, data):
     )
 
     if locked_planogram is None:
-        raise ValidationError("Planogram no longer exists.")
+        raise ValidationError(
+            "Planogram no longer exists."
+        )
 
     try:
         locked_item = (
@@ -457,7 +462,10 @@ def update_planogram_item(item, data):
             data["position"]
         )
 
-    validate_facings_quantity(facings, quantity)
+    validate_facings_quantity(
+        facings,
+        quantity,
+    )
 
     for field, value in validated.items():
         setattr(locked_item, field, value)
@@ -468,7 +476,6 @@ def update_planogram_item(item, data):
         )
 
     return locked_item
-
 
 # ============================================================
 # REMOVE PLANOGRAM ITEM
