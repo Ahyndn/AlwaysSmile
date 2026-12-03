@@ -29,7 +29,7 @@ Not finished yet, will update when it's finished for usage (it's not a product, 
 
 ### Currently done (total time used: ~ 1 week, 9 pages of application): Logistics Dashboard, Customer Review Dashboard, Inventory Dashboard, Overview Dashboard.
 
-### Trying to finish (total of 2 things left to finish for 1 page, total time used so far:  ~1.5 weeks of application):
+### Trying to finish (total of 2 things left to finish for 1 page, total time used so far:  ~1.5 weeks of application - Approx. 36 hrs update still incomplete for both):
 1. Merchandise Planogram Integration (still incomplete - Update at approx. 24 hrs)
 This feature idea:
     1. Add/Delete a fixture to the location (multi-location setting), information still saved for users
