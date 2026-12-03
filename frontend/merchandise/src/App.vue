@@ -188,6 +188,8 @@ const floorError = ref('')
 const selectedFixture = ref<number | null>(null)
 
 async function loadFloor() {
+  ++planogramRequestId
+
   if (!selectedFloorId.value) return
 
   floorLoading.value = true
@@ -211,7 +213,11 @@ async function loadFloor() {
   }
 }
 
+let planogramRequestId = 0
+
 async function selectFixture(id: number) {
+  const requestId = ++planogramRequestId
+
   selectedFixture.value = id
   planogramData.value = null
   planogramLoading.value = true
@@ -225,26 +231,45 @@ async function selectFixture(id: number) {
 
     const response = await apiRequest<FixturePlanogram>(url)
 
-    if (selectedFixture.value !== id) return
+    if (requestId !== planogramRequestId) return
 
     if (!response.success) {
       throw new Error('Unable to retrieve fixture planogram.')
     }
 
     planogramData.value = response
+    initializeEditingState(response)
 
   } catch (err) {
-    if (selectedFixture.value !== id) return
+    if (requestId !== planogramRequestId) return
 
     floorError.value = err instanceof Error
       ? err.message
       : 'Unable to load fixture planogram.'
 
   } finally {
-    if (selectedFixture.value === id) {
+    if (requestId === planogramRequestId) {
       planogramLoading.value = false
     }
   }
+}
+
+const editingShelf = ref<Record<number, number | null>>({})
+
+function initializeEditingState(data: FixturePlanogram) {
+  const quantities: Record<number, number> = {}
+  const facings: Record<number, number> = {}
+  const shelves: Record<number, number | null> = {}
+
+  for (const item of data.items) {
+    quantities[item.id] = item.quantity
+    facings[item.id] = item.facings
+    shelves[item.id] = item.shelf_id
+  }
+
+  editingQuantity.value = quantities
+  editingFacings.value = facings
+  editingShelf.value = shelves
 }
 
 const products = ref<Product[]>([])
@@ -400,7 +425,22 @@ async function addProductToFixture(
         }),
     })
 
-    const result = await response.json()
+    const responseText = await response.text()
+
+    let result: FixtureActionResponse
+
+    try {
+        result = JSON.parse(responseText)
+    } catch {
+        console.error(
+            'Non-JSON response from add fixture endpoint:',
+            responseText
+    )
+
+      throw new Error(
+        `Server error (${response.status}). Check the Django terminal for details.`
+      )
+    }
 
     if (!response.ok || !result.success) {
     throw new Error(
@@ -442,6 +482,23 @@ async function handleAddProduct(product: Product) {
   }
 }
 
+async function handleShelfChange(
+  item: PlanogramItem,
+  event: Event
+) {
+  const target = event.target as HTMLSelectElement
+
+  const shelfId = target.value
+    ? Number(target.value)
+    : null
+
+  await updateFixtureItem(
+    item.id,
+    item.quantity,
+    item.facings,
+    shelfId
+  )
+}
 
 async function updateFixtureItem(
   itemId: number,
@@ -816,17 +873,44 @@ onUnmounted(() => {
                         />
                     </div>
 
+                <div class="mt-3">
+                    <label
+                        :for="`shelf-${item.id}`"
+                        class="block text-xs font-medium text-gray-600"
+                    >
+                        Assign to shelf
+                    </label>
+
+                    <select
+                        :id="`shelf-${item.id}`"
+                        :value="item.shelf_id ?? ''"
+                        :disabled="updatingItemId === item.id"
+                        @change="handleShelfChange(item, $event)"
+                        class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        <option value="">Unassigned</option>
+
+                        <option
+                        v-for="shelf in planogramData.shelves"
+                        :key="shelf.id"
+                        :value="shelf.id"
+                        >
+                        {{ shelf.name }}
+                        </option>
+                    </select>
+                </div>
+
                     <!-- UPDATE -->
 
                     <button
                         type="button"
                         class="mt-3 w-full rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                         :disabled="updatingItemId === item.id"
-                        @click="updateFixtureItem(
+                       @click="updateFixtureItem(
                         item.id,
                         editingQuantity[item.id] ?? item.quantity,
                         editingFacings[item.id] ?? item.facings,
-                        shelf.id
+                        editingShelf[item.id] ?? null
                         )"
                     >
                         {{ updatingItemId === item.id ? 'Updating...' : 'Update Product' }}
@@ -873,7 +957,7 @@ onUnmounted(() => {
                     >
                     <!-- PRODUCT INFORMATION -->
 
-                    <div>
+                    <div class="min-w-0 flex-1">
                         <p class="text-sm font-medium text-gray-800">
                         {{ item.title || 'Product' }}
                         </p>
@@ -881,6 +965,35 @@ onUnmounted(() => {
                         <p class="mt-1 text-xs text-gray-500">
                         Quantity: {{ item.quantity }}
                         </p>
+
+                        <!-- SHELF SELECTOR -->
+
+                        <div class="mt-3">
+                        <label
+                            :for="`shelf-${item.id}`"
+                            class="block text-xs font-medium text-gray-600"
+                        >
+                            Assign to shelf
+                        </label>
+
+                        <select
+                            :id="`shelf-${item.id}`"
+                            :value="item.shelf_id ?? ''"
+                            :disabled="updatingItemId === item.id"
+                            @change="handleShelfChange(item, $event)"
+                            class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            <option value="">Unassigned</option>
+
+                            <option
+                            v-for="shelf in planogramData.shelves"
+                            :key="shelf.id"
+                            :value="shelf.id"
+                            >
+                            {{ shelf.name }}
+                            </option>
+                        </select>
+                        </div>
                     </div>
 
                     <!-- REMOVE BUTTON -->

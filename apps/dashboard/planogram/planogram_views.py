@@ -24,7 +24,7 @@ from apps.dashboard.models import (
 )
 
 from apps.dashboard.planogram.planogram_service import (
-    add_product_to_fixture,
+    add_product_to_fixture as add_planogram_product,
     get_fixture_planogram,
     get_or_create_planogram,
     remove_planogram_item,
@@ -148,11 +148,11 @@ def add_fixture_product(request, fixture_id):
         if not external_id.isdigit() or int(external_id) < 1:
             raise ValidationError("A valid product ID is required.")
 
-        product = get_product_by_external_id(external_id)
+        # product = get_product_by_external_id(external_id)
 
-        item = add_product_to_fixture(
+        item = add_planogram_product(
             fixture=fixture,
-            product=product,
+            product=external_id,
             quantity=request.POST.get("quantity", "1"),
             facings=request.POST.get("facings", "1"),
         )

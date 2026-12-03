@@ -261,50 +261,57 @@ def get_fixture_planogram(fixture):
 # ADD PRODUCT TO FIXTURE
 # ============================================================
 
+
 @transaction.atomic
 def add_product_to_fixture(
     fixture,
     product,
     quantity=1,
     facings=1,
+    shelf_id=None,
 ):
-    """Add a product or update its existing allocation."""
+    """Add or update a product allocation within a fixture."""
 
     validate_fixture(fixture)
 
     quantity = validate_positive_integer(
-        quantity,
-        "Quantity",
-        MAX_QUANTITY,
+        quantity, "Quantity", MAX_QUANTITY
     )
-
     facings = validate_positive_integer(
-        facings,
-        "Facings",
-        MAX_FACINGS,
+        facings, "Facings", MAX_FACINGS
     )
-
     validate_facings_quantity(facings, quantity)
 
     locked_fixture = get_locked_fixture(fixture)
 
+    # Resolve optional shelf, ensuring it belongs to this fixture.
+    shelf = None
+
+    if shelf_id not in (None, "", "null"):
+        try:
+            shelf = FixtureShelf.objects.get(
+                pk=validate_positive_integer(
+                    shelf_id, "Shelf ID"
+                ),
+                fixture=locked_fixture,
+            )
+        except FixtureShelf.DoesNotExist:
+            raise ValidationError(
+                "The selected shelf does not belong to this fixture."
+            )
+
+    # Resolve product.
     if isinstance(product, MerchandiseProduct):
         if product.pk is None:
             raise ValidationError(
                 "The product must be saved first."
             )
-
         product_lookup = {"pk": product.pk}
-
     else:
-        product_id = validate_positive_integer(
-            product,
-            "Product ID",
+        external_id = validate_positive_integer(
+            product, "Product ID"
         )
-
-        product_lookup = {
-            "external_id": product_id
-        }
+        product_lookup = {"external_id": external_id}
 
     try:
         locked_product = (
@@ -313,7 +320,6 @@ def add_product_to_fixture(
             .prefetch_related("sales_channels")
             .get(**product_lookup)
         )
-
     except MerchandiseProduct.DoesNotExist:
         raise ValidationError(
             "Merchandise product not found."
@@ -321,8 +327,7 @@ def add_product_to_fixture(
 
     if not locked_product.is_available_in_store:
         raise ValidationError(
-            "Products unavailable for in-store sales "
-            "cannot be added to physical store fixtures."
+            "This product is not available for in-store sales."
         )
 
     planogram = get_or_create_planogram(locked_fixture)
@@ -338,25 +343,23 @@ def add_product_to_fixture(
     )
 
     if existing_items:
+        item = existing_items[0]
 
-        # Reuse the existing allocation.
-        existing_item = existing_items[0]
+        item.quantity = quantity
+        item.facings = facings
 
-        existing_item.quantity = quantity
-        existing_item.facings = facings
+        if shelf_id is not None:
+            item.shelf = shelf
 
-        # IMPORTANT:
-        # Do not modify existing_item.shelf.
-        # Preserve its current shelf assignment.
-
-        existing_item.save(
+        item.save(
             update_fields=[
                 "quantity",
                 "facings",
+                "shelf",
             ]
         )
 
-        return existing_item
+        return item
 
     last_position = (
         PlanogramItem.objects
@@ -366,18 +369,17 @@ def add_product_to_fixture(
         .first()
     )
 
-    next_position = (
-        last_position + 1
-        if last_position is not None
-        else 0
-    )
-
     return PlanogramItem.objects.create(
         planogram=planogram,
         product=locked_product,
         quantity=quantity,
         facings=facings,
-        position=next_position,
+        shelf=shelf,
+        position=(
+            last_position + 1
+            if last_position is not None
+            else 0
+        ),
     )
 
 # ============================================================

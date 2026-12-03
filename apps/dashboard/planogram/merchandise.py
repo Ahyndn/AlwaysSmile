@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F
 
@@ -9,17 +10,44 @@ from apps.dashboard.models import (
 
 
 @transaction.atomic
-def add_product_to_fixture(fixture, external_id, quantity=1):
+def add_product_to_fixture(
+    fixture,
+    external_id,
+    quantity=1,
+    facings=1,
+):
     """Add a product to a fixture's planogram."""
 
-    product = MerchandiseProduct.objects.get(external_id=external_id)
+    try:
+        product = MerchandiseProduct.objects.get(
+            external_id=external_id
+        )
+    except MerchandiseProduct.DoesNotExist:
+        raise ValidationError("Product does not exist.")
 
-    if type(quantity) is not int or not 1 <= quantity <= 10000:
-        raise ValueError("Quantity must be between 1 and 10,000.")
+    try:
+        quantity = int(quantity)
+        facings = int(facings)
+    except (TypeError, ValueError):
+        raise ValidationError(
+            "Quantity and facings must be valid integers."
+        )
+
+    if not 1 <= quantity <= 10000:
+        raise ValidationError(
+            "Quantity must be between 1 and 10,000."
+        )
+
+    if not 1 <= facings <= 1000:
+        raise ValidationError(
+            "Facings must be between 1 and 1,000."
+        )
 
     planogram, _ = Planogram.objects.get_or_create(
         fixture=fixture,
-        defaults={"name": f"{fixture.name} Planogram"},
+        defaults={
+            "name": f"{fixture.name} Planogram"
+        },
     )
 
     item, created = PlanogramItem.objects.get_or_create(
@@ -27,18 +55,21 @@ def add_product_to_fixture(fixture, external_id, quantity=1):
         product=product,
         defaults={
             "quantity": quantity,
-            "facings": 1,
+            "facings": facings,
         },
     )
 
     if not created:
-        PlanogramItem.objects.filter(pk=item.pk).update(
-            quantity=F("quantity") + quantity
+        PlanogramItem.objects.filter(
+            pk=item.pk
+        ).update(
+            quantity=F("quantity") + quantity,
+            facings=facings,
         )
+
         item.refresh_from_db()
 
     return item
-
 
 
 def serialize_fixture(fixture):
