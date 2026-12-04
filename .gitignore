@@ -120,3 +120,6 @@ pnpm-debug.log*
 
 .cache/
 .parcel-cache/
+
+# Local backup files
+*.backup_*
