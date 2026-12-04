@@ -38,7 +38,7 @@ This feature idea:
     4. Continue browsing throughout, final save when ready
     5. 2-Way Compatibility with the price planner, can set the price while placing to location or taking it off the location. Also aware of an omni-channel business.
 
-2. Price Planning Tool, a catalogue combined with ability to set prices for an omni-channel business (still incomplete - Update at approx. 24 hrs)
+2. Price Planning Tool, a catalogue combined with ability to set prices for an omni-channel business (Completed)
     1. 2-Way Compatibility with the planogram, can set the price while placing to location or taking it off the location. Also aware of an omni-channel business.
     2. Save/Delete a product price, with all information still saved for users
     3. Continue browsing throughout, final save when ready
