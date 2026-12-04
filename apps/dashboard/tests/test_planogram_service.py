@@ -130,7 +130,7 @@ class PlanogramServiceTests(TestCase):
         )
 
         self.assertEqual(first.pk, second.pk)
-        self.assertEqual(second.quantity, 20)
+        self.assertEqual(second.quantity, 30)
         self.assertEqual(second.facings, 10)
 
         self.assertEqual(

@@ -94,6 +94,7 @@ interface PlanogramItem {
   facings: number
   position: number
   shelf_id: number | null
+  component_id: number | null
 
   sales_channels: string[]
   is_available_online: boolean
@@ -266,22 +267,191 @@ async function selectFixture(id: number) {
   }
 }
 
+
+// Universal fixture component editor
+
+const componentTypes = [
+  { value: "shelf", label: "Shelf" },
+  { value: "rail", label: "Hanging rail" },
+  { value: "surface", label: "Display surface" },
+  { value: "compartment", label: "Compartment" },
+]
+
+const componentDraft = ref({
+  id: null as number | null,
+  name: "",
+  type: "shelf",
+  width: "1.20",
+  depth: "0.30",
+  height: "0.05",
+  position: 0,
+})
+
+const componentSaving = ref(false)
+const deletingComponentId = ref<number | null>(null)
+const componentError = ref("")
+
+function resetComponentDraft() {
+  componentDraft.value = {
+    id: null,
+    name: "",
+    type: "shelf",
+    width: "1.20",
+    depth: "0.30",
+    height: "0.05",
+    position: planogramData.value?.components.length ?? 0,
+  }
+}
+
+function editFixtureComponent(
+  component: FixturePlanogram["components"][number]
+) {
+  componentError.value = ""
+
+  componentDraft.value = {
+    id: component.id,
+    name: component.name,
+    type: component.type,
+    width: component.width,
+    depth: component.depth,
+    height: component.height,
+    position: component.position,
+  }
+}
+
+async function saveFixtureComponent() {
+  const fixtureId = selectedFixture.value
+  if (!fixtureId || componentSaving.value) return
+
+  const draft = componentDraft.value
+
+  // Component names are optional.
+  // The backend generates a default name when omitted.
+
+  // if (!draft.name.trim()) {
+  //  componentError.value = "Enter a component name."
+  //  return
+  // }
+
+  for (const field of ["width", "depth", "height"] as const) {
+    const value = Number(draft[field])
+
+    if (!Number.isFinite(value) || value < 0) {
+      componentError.value = `Enter a valid ${field}.`
+      return
+    }
+  }
+
+  componentSaving.value = true
+  componentError.value = ""
+
+  try {
+    const url = draft.id
+      ? buildUrl(
+          merchandiseUrls.updateFixtureComponent,
+          fixtureId,
+          draft.id
+        )
+      : buildUrl(
+          merchandiseUrls.addFixtureComponent,
+          fixtureId
+        )
+
+    const response = await apiRequest<FixtureActionResponse>(
+      url,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: draft.name.trim() || undefined,
+          type: draft.type,
+          width: draft.width,
+          depth: draft.depth,
+          height: draft.height,
+          position: Number(draft.position),
+        }),
+      }
+    )
+
+    if (!response.success) {
+      throw new Error(response.error || "Unable to save component.")
+    }
+
+    resetComponentDraft()
+    await selectFixture(fixtureId)
+
+  } catch (error) {
+    componentError.value = error instanceof Error
+      ? error.message
+      : "Unable to save component."
+  } finally {
+    componentSaving.value = false
+  }
+}
+
+async function deleteFixtureComponent(componentId: number) {
+  const fixtureId = selectedFixture.value
+
+  if (!fixtureId || deletingComponentId.value !== null) return
+
+  if (!window.confirm(
+    "Delete this fixture component? Assigned products must be reassigned first."
+  )) return
+
+  deletingComponentId.value = componentId
+  componentError.value = ""
+
+  try {
+    const url = buildUrl(
+      merchandiseUrls.deleteFixtureComponent,
+      fixtureId,
+      componentId
+    )
+
+    const response = await apiRequest<FixtureActionResponse>(
+      url,
+      { method: "POST" }
+    )
+
+    if (!response.success) {
+      throw new Error(response.error || "Unable to delete component.")
+    }
+
+    if (componentDraft.value.id === componentId) {
+      resetComponentDraft()
+    }
+
+    await selectFixture(fixtureId)
+
+  } catch (error) {
+    componentError.value = error instanceof Error
+      ? error.message
+      : "Unable to delete component."
+  } finally {
+    deletingComponentId.value = null
+  }
+}
+
+
 const editingShelf = ref<Record<number, number | null>>({})
+const editingComponent = ref<Record<number, number | null>>({})
 
 function initializeEditingState(data: FixturePlanogram) {
   const quantities: Record<number, number> = {}
   const facings: Record<number, number> = {}
   const shelves: Record<number, number | null> = {}
+  const components: Record<number, number | null> = {}
 
   for (const item of data.items) {
     quantities[item.id] = item.quantity
     facings[item.id] = item.facings
     shelves[item.id] = item.shelf_id
+    components[item.id] = item.component_id
   }
 
   editingQuantity.value = quantities
   editingFacings.value = facings
   editingShelf.value = shelves
+  editingComponent.value = components
 }
 
 const products = ref<Product[]>([])
@@ -712,7 +882,8 @@ async function handleShelfChange(
     item.id,
     item.quantity,
     item.facings,
-    shelfId
+    shelfId,
+    editingComponent.value[item.id] ?? item.component_id ?? null
   )
 }
 
@@ -720,8 +891,9 @@ async function updateFixtureItem(
   itemId: number,
   quantity: number,
   facings: number,
-  shelfId: number | null
-) {
+  shelfId: number | null,
+  componentId: number | null
+){
   if (!selectedFixture.value) return
 
   if (!Number.isInteger(quantity) || quantity < 1) {
@@ -745,12 +917,13 @@ async function updateFixtureItem(
     )
 
     const response = await apiRequest<FixtureActionResponse>(url, {
-      method: 'POST',
-      body: new URLSearchParams({
-        quantity: String(quantity),
-        facings: String(facings),
-        shelf_id: shelfId === null ? 'null' : String(shelfId),
-      }),
+        method: 'POST',
+        body: new URLSearchParams({
+            quantity: String(quantity),
+            facings: String(facings),
+            shelf_id: shelfId === null ? 'null' : String(shelfId),
+            component_id: componentId === null ? 'null' : String(componentId),
+        }),
     })
 
     if (!response.success) {
@@ -1126,7 +1299,8 @@ onUnmounted(() => {
                         item.id,
                         editingQuantity[item.id] ?? item.quantity,
                         editingFacings[item.id] ?? item.facings,
-                        editingShelf[item.id] ?? null
+                        editingShelf[item.id] ?? null,
+                        editingComponent[item.id] ?? item.component_id ?? null
                         )"
                     >
                         {{ updatingItemId === item.id ? 'Updating...' : 'Update Product' }}
@@ -1212,6 +1386,39 @@ onUnmounted(() => {
                         </div>
                     </div>
 
+                    <div class="mt-3">
+                        <label
+                            :for="`component-${item.id}`"
+                            class="block text-xs font-medium text-gray-600"
+                        >
+                            Assign to fixture component
+                        </label>
+
+                        <select
+                            :id="`component-${item.id}`"
+                            v-model="editingComponent[item.id]"
+                            :disabled="updatingItemId === item.id"
+                            @change="updateFixtureItem(
+                            item.id,
+                            editingQuantity[item.id] ?? item.quantity,
+                            editingFacings[item.id] ?? item.facings,
+                            editingShelf[item.id] ?? null,
+                            editingComponent[item.id] ?? null
+                            )"
+                            class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                        >
+                            <option :value="null">Unassigned</option>
+
+                            <option
+                            v-for="component in planogramData.components"
+                            :key="component.id"
+                            :value="component.id"
+                            >
+                            {{ component.name }} ({{ component.type }})
+                            </option>
+                        </select>
+                    </div>
+
                     <!-- REMOVE BUTTON -->
 
                     <button
@@ -1231,34 +1438,161 @@ onUnmounted(() => {
                 </div>
                 </section>
 
-                <!-- FIXTURE COMPONENTS -->
+                <!-- UNIVERSAL FIXTURE COMPONENT EDITOR -->
 
-                <section
-                v-if="planogramData.components.length"
-                class="mt-6 border-t border-gray-200 pt-5"
-                >
-                <h4 class="mb-3 font-semibold text-gray-800">
-                    Fixture Components
-                </h4>
+                <section class="mt-6 border-t border-gray-200 pt-5">
+                  <div class="mb-4 flex items-center justify-between">
+                    <h4 class="font-semibold text-gray-800">
+                      Fixture Components
+                    </h4>
+                    <span class="text-xs text-gray-500">
+                      {{ planogramData.components.length }} components
+                    </span>
+                  </div>
 
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div
+                    v-if="componentError"
+                    class="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700"
+                  >
+                    {{ componentError }}
+                  </div>
+
+                  <div class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div
-                    v-for="component in planogramData.components"
-                    :key="component.id"
-                    class="rounded-lg border border-gray-200 p-3"
+                      v-for="component in planogramData.components"
+                      :key="component.id"
+                      class="rounded-lg border border-gray-200 p-3"
                     >
-                    <p class="font-medium text-gray-800">
-                        {{ component.name }}
-                    </p>
+                      <div class="flex items-start justify-between gap-2">
+                        <div>
+                          <p class="font-medium text-gray-800">
+                            {{ component.name }}
+                          </p>
+                          <p class="mt-1 text-xs text-gray-500">
+                            {{ component.type }}
+                            ? {{ component.width }} ?
+                            {{ component.depth }} ?
+                            {{ component.height }}
+                          </p>
+                          <p class="mt-1 text-xs text-gray-400">
+                            Position: {{ component.position }}
+                          </p>
+                        </div>
 
-                    <p class="mt-1 text-xs text-gray-500">
-                        {{ component.type }}
-                        · {{ component.width }} ×
-                        {{ component.depth }} ×
-                        {{ component.height }}
-                    </p>
+                        <div class="flex gap-2">
+                          <button
+                            type="button"
+                            class="text-sm text-blue-600 hover:text-blue-800"
+                            @click="editFixtureComponent(component)"
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            class="text-sm text-red-600 hover:text-red-800"
+                            :disabled="deletingComponentId === component.id"
+                            @click="deleteFixtureComponent(component.id)"
+                          >
+                            {{ deletingComponentId === component.id
+                              ? 'Deleting...'
+                              : 'Delete' }}
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                </div>
+                  </div>
+
+                  <form
+                    class="rounded-lg border border-gray-200 bg-gray-50 p-4"
+                    @submit.prevent="saveFixtureComponent"
+                  >
+                    <h5 class="mb-3 font-medium text-gray-800">
+                      {{ componentDraft.id
+                        ? 'Edit fixture component'
+                        : 'Add fixture component' }}
+                    </h5>
+
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label class="text-sm text-gray-700">
+                        Component name
+                        <input
+                            v-model="componentDraft.name"
+                            type="text"
+                            maxlength="100"
+                            class="mt-1 w-full rounded-md border border-gray-300 bg-white p-2"
+                            placeholder="Optional — generated automatically"
+                        />
+                      </label>
+
+                      <label class="text-sm text-gray-700">
+                        Component type
+                        <select
+                          v-model="componentDraft.type"
+                          class="mt-1 w-full rounded-md border border-gray-300 bg-white p-2"
+                        >
+                          <option
+                            v-for="type in componentTypes"
+                            :key="type.value"
+                            :value="type.value"
+                          >
+                            {{ type.label }}
+                          </option>
+                        </select>
+                      </label>
+
+                      <label
+                        v-for="dimension in ['width', 'depth', 'height']"
+                        :key="dimension"
+                        class="text-sm capitalize text-gray-700"
+                      >
+                        {{ dimension }}
+                        <input
+                          v-model="componentDraft[dimension]"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          required
+                          class="mt-1 w-full rounded-md border border-gray-300 bg-white p-2"
+                        />
+                      </label>
+
+                      <label class="text-sm text-gray-700">
+                        Position
+                        <input
+                          v-model.number="componentDraft.position"
+                          type="number"
+                          min="0"
+                          step="1"
+                          required
+                          class="mt-1 w-full rounded-md border border-gray-300 bg-white p-2"
+                        />
+                      </label>
+                    </div>
+
+                    <div class="mt-4 flex flex-wrap gap-2">
+                      <button
+                        type="submit"
+                        :disabled="componentSaving"
+                        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        {{ componentSaving
+                          ? 'Saving...'
+                          : componentDraft.id
+                            ? 'Save changes'
+                            : 'Add component' }}
+                      </button>
+
+                      <button
+                        v-if="componentDraft.id"
+                        type="button"
+                        class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700"
+                        @click="resetComponentDraft"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
                 </section>
 
             </template>

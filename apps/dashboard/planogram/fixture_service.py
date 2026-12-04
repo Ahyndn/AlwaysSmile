@@ -220,18 +220,21 @@ def validate_component_data(data, position=None):
             f"{', '.join(sorted(unexpected))}."
         )
 
-    name = str(data.get("name", "")).strip()
-
-    if not name or len(name) > 100:
-        raise ValidationError(
-            "Component name is required and must not exceed 100 characters."
-        )
-
     component_type = data.get("type")
 
     if component_type not in ALLOWED_COMPONENT_TYPES:
         raise ValidationError(
             "Invalid fixture component type."
+        )
+
+    name = str(data.get("name") or "").strip()
+
+    if not name:
+        name = component_type.replace("_", " ").title()
+
+    if len(name) > 100:
+        raise ValidationError(
+            "Component name must not exceed 100 characters."
         )
 
     def decimal_value(field, default="0"):
@@ -249,10 +252,11 @@ def validate_component_data(data, position=None):
             )
 
     try:
-        component_position = (
-            position
-            if position is not None
-            else int(data.get("position", 0))
+        component_position = int(
+            data.get(
+                "position",
+                position if position is not None else 0
+            )
         )
 
         if isinstance(component_position, bool):

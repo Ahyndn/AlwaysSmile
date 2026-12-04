@@ -1,4 +1,4 @@
-﻿
+
 """
 AlwaysSmile Merchandise Planogram Service.
 
@@ -41,6 +41,7 @@ ALLOWED_ITEM_FIELDS = {
     "component_id",
 }
 
+_UNSET = object()
 
 # ============================================================
 # VALIDATION HELPERS
@@ -269,8 +270,9 @@ def add_product_to_fixture(
     quantity=1,
     facings=1,
     shelf_id=None,
+    component_id=_UNSET,
 ):
-    """Add or update a product allocation within a fixture."""
+    """Add a product or increase its existing fixture allocation."""
 
     validate_fixture(fixture)
 
@@ -284,7 +286,7 @@ def add_product_to_fixture(
 
     locked_fixture = get_locked_fixture(fixture)
 
-    # Resolve optional shelf, ensuring it belongs to this fixture.
+    # Resolve optional shelf.
     shelf = None
 
     if shelf_id not in (None, "", "null"):
@@ -298,6 +300,25 @@ def add_product_to_fixture(
         except FixtureShelf.DoesNotExist:
             raise ValidationError(
                 "The selected shelf does not belong to this fixture."
+            )
+
+    # Resolve optional physical component.
+    component = None
+
+    if component_id is not _UNSET and component_id is not None:
+        component_pk = validate_positive_integer(
+            component_id,
+            "Component ID",
+        )
+
+        try:
+            component = FixtureComponent.objects.get(
+                pk=component_pk,
+                fixture=locked_fixture,
+            )
+        except FixtureComponent.DoesNotExist:
+            raise ValidationError(
+                "The selected component does not belong to this fixture."
             )
 
     # Resolve product.
@@ -345,17 +366,30 @@ def add_product_to_fixture(
     if existing_items:
         item = existing_items[0]
 
-        item.quantity = quantity
+        # Add the newly requested quantity to the existing quantity.
+        new_quantity = item.quantity + quantity
+
+        new_quantity = validate_positive_integer(
+            new_quantity, "Quantity", MAX_QUANTITY
+        )
+
+        item.quantity = new_quantity
         item.facings = facings
 
+        # Preserve existing shelf unless a shelf was explicitly supplied.
         if shelf_id is not None:
             item.shelf = shelf
+
+        # Preserve existing component unless explicitly supplied.
+        if component_id is not _UNSET:
+            item.component = component
 
         item.save(
             update_fields=[
                 "quantity",
                 "facings",
                 "shelf",
+                "component",
             ]
         )
 
@@ -375,17 +409,13 @@ def add_product_to_fixture(
         quantity=quantity,
         facings=facings,
         shelf=shelf,
+        component=component,
         position=(
             last_position + 1
             if last_position is not None
             else 0
         ),
     )
-
-# ============================================================
-# UPDATE PLANOGRAM ITEM
-# ============================================================
-
 @transaction.atomic
 def update_planogram_item(item, data):
     """
@@ -463,6 +493,28 @@ def update_planogram_item(item, data):
         validated["position"] = validate_position(
             data["position"]
         )
+
+        # Resolve optional fixture component.
+    if "component_id" in data:
+        component_id = data["component_id"]
+
+        if component_id in (None, "", "null", "None"):
+            validated["component"] = None
+        else:
+            component_pk = validate_positive_integer(
+                component_id,
+                "Component ID",
+            )
+
+            try:
+                validated["component"] = FixtureComponent.objects.get(
+                    pk=component_pk,
+                    fixture=locked_planogram.fixture,
+                )
+            except FixtureComponent.DoesNotExist:
+                raise ValidationError(
+                    "The selected component does not belong to this fixture."
+                )
 
     validate_facings_quantity(
         facings,
@@ -683,6 +735,17 @@ def serialize_planogram_item(item):
         "facings": item.facings,
         "position": item.position,
         "shelf_id": item.shelf_id,
+        "component_id": item.component_id,
+        "component": (
+            {
+                "id": item.component_id,
+                "name": item.component.name,
+                "type": item.component.component_type,
+                "position": item.component.position,
+            }
+            if item.component_id
+            else None
+        ),
 
         # Sales channels
         "sales_channels": sales_channels,
@@ -714,6 +777,7 @@ def serialize_fixture(fixture):
                 "components",
                 "shelves",
                 "planogram__items__product",
+                "planogram__items__component",
             )
             .get(pk=fixture.pk)
         )

@@ -150,12 +150,17 @@ def add_fixture_product(request, fixture_id):
 
         # product = get_product_by_external_id(external_id)
 
-        item = add_planogram_product(
-            fixture=fixture,
-            product=external_id,
-            quantity=request.POST.get("quantity", "1"),
-            facings=request.POST.get("facings", "1"),
-        )
+        add_kwargs = {
+            "fixture": fixture,
+            "product": external_id,
+            "quantity": request.POST.get("quantity", "1"),
+            "facings": request.POST.get("facings", "1"),
+        }
+
+        if "component_id" in request.POST:
+            add_kwargs["component_id"] = request.POST.get("component_id")
+
+        item = add_planogram_product(**add_kwargs)
 
         message = f"{item.product.title} added to {fixture.name}."
 
@@ -266,10 +271,15 @@ def update_fixture_product(request, fixture_id, item_id):
                 planogram__fixture=fixture,
             )
 
-            updated = update_planogram_item(item, {
+            update_data = {
                 "quantity": request.POST.get("quantity", item.quantity),
                 "facings": request.POST.get("facings", item.facings),
-            })
+            }
+
+            if "component_id" in request.POST:
+                update_data["component_id"] = request.POST.get("component_id")
+
+            updated = update_planogram_item(item, update_data)
 
             if "shelf_id" in request.POST:
                 shelf_id = request.POST["shelf_id"]
