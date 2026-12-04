@@ -232,6 +232,18 @@ class ProductChannelPrice(models.Model):
         )
 
 class MerchandiseProduct(models.Model):
+
+    PRICING_MODE_CHOICES = (
+        ("same", "Same price across channels"),
+        ("separate", "Different prices by channel"),
+    )
+
+    pricing_mode = models.CharField(
+        max_length=10,
+        choices=PRICING_MODE_CHOICES,
+        default="same",
+    )
+
     external_id = models.PositiveIntegerField(
         unique=True,
         null=True,
@@ -359,10 +371,18 @@ class MerchandiseProduct(models.Model):
             code="in_person"
         ).exists()
 
+
     @property
     def is_available_online(self):
         return self.sales_channels.filter(
-            code__in=["online", "mobile"]
+            code="online"
+        ).exists()
+
+
+    @property
+    def is_available_mobile(self):
+        return self.sales_channels.filter(
+            code="mobile"
         ).exists()
 
     def __str__(self):

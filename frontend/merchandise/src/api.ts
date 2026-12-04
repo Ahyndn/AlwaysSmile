@@ -2,6 +2,7 @@
 export interface MerchandiseUrls {
   floor: string
   products: string
+  productPricing: string
   addFixture: string
   deleteFixture: string
   clearFloor: string

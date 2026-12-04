@@ -39,6 +39,11 @@ urlpatterns = [
         name="merchandise_products",
     ),
     path(
+        "merchandise/products/<int:product_id>/pricing/",
+        views.merchandise_update_product_pricing,
+        name="merchandise_update_product_pricing",
+    ),
+    path(
         "merchandise/floor/<int:floor_id>/fixtures/add/",
         views.merchandise_add_fixture,
         name="merchandise_add_fixture",

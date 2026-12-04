@@ -43,8 +43,20 @@ interface Product {
 
   // Sales channels
   sales_channels?: string[]
-  is_available_online?: boolean
   is_available_in_store?: boolean
+  is_available_online?: boolean
+  is_available_mobile?: boolean
+
+  // Price Planner
+  pricing_mode?: 'same' | 'separate'
+
+  channel_pricing?: {
+    in_person: string
+    online: string
+    mobile: string
+  }
+
+  channel_price_overrides?: Record<string, string>
 }
 
 interface FixtureActionResponse {
@@ -278,6 +290,20 @@ const selectedCategory = ref('All')
 const loading = ref(false)
 const error = ref('')
 
+interface ProductPricingDraft {
+  pricing_mode: 'same' | 'separate'
+  selling_price: string
+  channel_prices: Record<string, string>
+}
+
+const pricingDrafts = ref<
+  Record<number, ProductPricingDraft>
+>({})
+
+const savingPricingProductId = ref<number | null>(null)
+const pricingSuccess = ref<Record<number, string>>({})
+const pricingErrors = ref<Record<number, string>>({})
+
 const categories = computed<string[]>(() => [
   'All',
   ...new Set(products.value.map(p => p.category).filter(Boolean))
@@ -305,7 +331,12 @@ function formatPrice(value: number | string | null | undefined): string {
   return amount.toFixed(2)
 }
 
+
+let productsRequestId = 0
+
 async function loadProducts() {
+  const requestId = ++productsRequestId
+
   loading.value = true
   error.value = ''
 
@@ -324,18 +355,203 @@ async function loadProducts() {
 
     const response = await apiRequest<{ products: Product[] }>(url)
 
-    products.value = Array.isArray(response.products)
+    // Ignore responses from older searches.
+    if (requestId !== productsRequestId) return
+
+    const loadedProducts = Array.isArray(response.products)
       ? response.products
       : []
 
+    products.value = loadedProducts
+
+    const drafts: Record<number, ProductPricingDraft> = {}
+
+    for (const product of loadedProducts) {
+      // Preserve existing drafts so a reload doesn't
+      // unexpectedly discard the user's editing state.
+      const existingDraft = pricingDrafts.value[product.id]
+
+      if (existingDraft) {
+        drafts[product.id] = existingDraft
+        continue
+      }
+
+      const channelPrices: Record<string, string> = {}
+
+      for (const code of product.sales_channels ?? []) {
+        channelPrices[code] =
+          product.channel_price_overrides?.[code] ?? ''
+      }
+
+      drafts[product.id] = {
+        pricing_mode: product.pricing_mode ?? 'same',
+
+        selling_price:
+          product.selling_price != null
+            ? String(product.selling_price)
+            : '',
+
+        channel_prices: channelPrices,
+      }
+    }
+
+    pricingDrafts.value = drafts
+
   } catch (err) {
+    if (requestId !== productsRequestId) return
+
     error.value = err instanceof Error
       ? err.message
       : 'Unable to load merchandise.'
+
   } finally {
-    loading.value = false
+    if (requestId === productsRequestId) {
+      loading.value = false
+    }
   }
 }
+
+async function restoreProductPricing(productId: number) {
+  const product = products.value.find(
+    item => item.id === productId
+  )
+
+  if (!product) return
+
+  const confirmed = window.confirm(
+    `Restore API discounted pricing for ${product.title}?`
+  )
+
+  if (!confirmed) return
+
+  pricingDrafts.value[productId] = {
+    pricing_mode: 'same',
+    selling_price: '',
+    channel_prices: Object.fromEntries(
+      (product.sales_channels ?? []).map(code => [code, ''])
+    ),
+  }
+
+  pricingErrors.value[productId] = ''
+  pricingSuccess.value[productId] =
+    'API discounted price restored in the editing form.'
+}
+
+async function saveProductPricing(product: Product) {
+  const productId = product.id
+  const draft = pricingDrafts.value[productId]
+
+  if (!draft) {
+    pricingErrors.value[productId] =
+      'Pricing information is unavailable.'
+    return
+  }
+
+  if (savingPricingProductId.value !== null) {
+    return
+  }
+
+  const globalValue = draft.selling_price.trim()
+
+  const isValidPrice = (value: string) =>
+    /^\d+(\.\d{1,2})?$/.test(value) &&
+    Number.isFinite(Number(value)) &&
+    Number(value) <= 9999999999.99
+
+  if (globalValue !== '' && !isValidPrice(globalValue)) {
+    pricingErrors.value[productId] =
+      'Enter a valid global price with no more than two decimal places.'
+    return
+  }
+
+  const channelPrices: Record<string, string | null> = {}
+
+  if (draft.pricing_mode === 'separate') {
+    for (const code of product.sales_channels ?? []) {
+      const value = draft.channel_prices[code]?.trim() ?? ''
+
+      if (value !== '' && !isValidPrice(value)) {
+        pricingErrors.value[productId] =
+          `Enter a valid price for ${code}.`
+        return
+      }
+
+      channelPrices[code] = value === '' ? null : value
+    }
+  }
+
+  savingPricingProductId.value = productId
+
+  delete pricingErrors.value[productId]
+  delete pricingSuccess.value[productId]
+
+  try {
+    const url = buildUrl(
+      merchandiseUrls.productPricing,
+      productId
+    )
+
+    const response = await apiRequest<{
+      success: boolean
+      error?: string
+      message?: string
+      product_id: number
+      pricing_mode: 'same' | 'separate'
+      selling_price: string | null
+      effective_price: string
+    }>(url, {
+      method: 'POST',
+      body: JSON.stringify({
+        pricing_mode: draft.pricing_mode,
+        selling_price: globalValue === '' ? null : globalValue,
+        channel_prices: channelPrices,
+      }),
+    })
+
+    if (!response.success) {
+      throw new Error(
+        response.error || 'Unable to save product pricing.'
+      )
+    }
+
+    // Update the existing product without reloading
+    // and destroying the current pricing draft.
+    const savedProduct = products.value.find(
+      item => item.id === productId
+    )
+
+    if (savedProduct) {
+      savedProduct.pricing_mode = response.pricing_mode
+      savedProduct.selling_price = response.selling_price
+      savedProduct.effective_price = response.effective_price
+
+      const savedOverrides: Record<string, string> = {}
+
+      if (response.pricing_mode === 'separate') {
+        for (const [code, value] of Object.entries(channelPrices)) {
+          if (value !== null) {
+            savedOverrides[code] = value
+            }
+          }
+        }
+
+        savedProduct.channel_price_overrides = savedOverrides
+    }
+
+    pricingSuccess.value[productId] =
+      response.message || 'Pricing saved successfully.'
+
+  } catch (err) {
+    pricingErrors.value[productId] =
+      err instanceof Error
+        ? err.message
+        : 'Unable to save product pricing.'
+
+  } finally {
+    savingPricingProductId.value = null
+  }
+}
+
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -1225,6 +1441,23 @@ onUnmounted(() => {
                 </span>
             </div>
 
+            <!-- AlwaysSmile global selling price -->
+
+            <div class="mt-2 flex items-center justify-between text-sm">
+                <span class="text-gray-500">
+                    Global selling price
+                </span>
+
+                <span class="font-semibold text-gray-900">
+                    {{
+                        product.selling_price !== null &&
+                        product.selling_price !== undefined
+                            ? '$' + formatPrice(product.selling_price)
+                            : 'Not set'
+                    }}
+                </span>
+            </div>
+
             <!-- AlwaysSmile selling price -->
 
             <div class="mt-3 rounded-lg bg-blue-50 p-3">
@@ -1252,6 +1485,164 @@ onUnmounted(() => {
 
             </div>
 
+            <!-- PRICE PLANNER -->
+
+            <div
+            v-if="pricingDrafts[product.id]"
+            class="mt-4 rounded-lg border border-gray-200 p-3"
+            >
+
+            <h4 class="mb-3 text-sm font-semibold text-gray-900">
+                Price Planner
+            </h4>
+
+            <!-- Pricing mode -->
+
+            <div>
+                <label class="mb-1 block text-xs font-medium text-gray-600">
+                Pricing arrangement
+                </label>
+
+                <select
+                v-model="pricingDrafts[product.id].pricing_mode"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                >
+                <option value="same">
+                    Same price across channels
+                </option>
+
+                <option value="separate">
+                    Different prices by channel
+                </option>
+                </select>
+            </div>
+
+            <!-- Global selling price -->
+
+            <div class="mt-3">
+
+                <label class="mb-1 block text-xs font-medium text-gray-600">
+                {{
+                    pricingDrafts[product.id].pricing_mode === 'same'
+                    ? 'Global selling price'
+                    : 'Global fallback price'
+                }}
+                </label>
+
+                <input
+                v-model="pricingDrafts[product.id].selling_price"
+                type="text"
+                inputmode="decimal"
+                min="0"
+                max="9999999999.99"
+                step="0.01"
+                placeholder="Use API discounted price"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                />
+
+                <p class="mt-1 text-xs text-gray-500">
+                Leave blank to use the API discounted price.
+                </p>
+
+            </div>
+
+            <!-- Individual channel prices -->
+
+            <div
+                v-if="pricingDrafts[product.id].pricing_mode === 'separate'"
+                class="mt-4 space-y-3"
+            >
+
+                <h5 class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Channel prices
+                </h5>
+
+                <div
+                v-for="code in product.sales_channels ?? []"
+                :key="code"
+                >
+
+                <label class="mb-1 block text-xs font-medium text-gray-600">
+                    {{
+                    code === 'in_person'
+                        ? 'In-store price'
+                        : code === 'online'
+                        ? 'Online price'
+                        : 'Mobile price'
+                    }}
+                </label>
+
+                <input
+                    v-model="pricingDrafts[product.id].channel_prices[code]"
+                    type="text"
+                    inputmode="decimal"
+                    min="0"
+                    max="9999999999.99"
+                    step="0.01"
+                    placeholder="Use global fallback price"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                />
+
+                <p class="mt-1 text-xs text-gray-500">
+                    Leave blank to use the global fallback price.
+                </p>
+
+                </div>
+
+                <p
+                v-if="!product.sales_channels?.length"
+                class="text-xs text-amber-600"
+                >
+                Assign a sales channel before setting separate prices.
+                </p>
+
+            </div>
+
+            <!-- Pricing error -->
+
+            <p
+                v-if="pricingErrors[product.id]"
+                class="mt-3 text-xs text-red-600"
+            >
+                {{ pricingErrors[product.id] }}
+            </p>
+
+            <!-- Pricing success -->
+
+            <p
+                v-if="pricingSuccess[product.id]"
+                class="mt-3 text-xs font-medium text-green-700"
+            >
+                {{ pricingSuccess[product.id] }}
+            </p>
+
+            <!-- Save -->
+
+            <button
+                type="button"
+                :disabled="savingPricingProductId !== null"
+                @click="saveProductPricing(product)"
+                class="mt-4 w-full rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+                {{
+                savingPricingProductId === product.id
+                    ? 'Saving pricing...'
+                    : 'Save Pricing'
+                }}
+            </button>
+
+            <button
+                type="button"
+                @click="restoreProductPricing(product.id)"
+                class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
+                >
+                Restore original pricing
+            </button>
+
+            </div>
+
+            <!-- END PRICE PLANNER -->
+
             <!-- Inventory -->
 
             <div class="mt-3 flex items-center justify-between text-sm">
@@ -1267,25 +1658,35 @@ onUnmounted(() => {
             <div class="mt-3 flex flex-wrap gap-2">
 
                 <span
-                v-if="product.is_available_in_store"
-                class="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700"
+                    v-if="product.is_available_in_store"
+                    class="rounded-full bg-green-100 px-3 py-1 text-xs font-medium text-green-700"
                 >
-                In-store
+                    In-store
                 </span>
 
                 <span
-                v-if="product.is_available_online"
-                class="rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700"
+                    v-if="product.is_available_online"
+                    class="rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-700"
                 >
-                Online
+                    E-commerce
                 </span>
 
                 <span
-                v-if="!product.is_available_in_store &&
-                        !product.is_available_online"
-                class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-500"
+                    v-if="product.is_available_mobile"
+                    class="rounded-full bg-purple-100 px-3 py-1 text-xs font-medium text-purple-700"
                 >
-                No sales channel assigned
+                    Mobile
+                </span>
+
+                <span
+                    v-if="
+                        !product.is_available_in_store &&
+                        !product.is_available_online &&
+                        !product.is_available_mobile
+                    "
+                    class="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-500"
+                >
+                    No sales channel assigned
                 </span>
 
             </div>

@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import JsonResponse, QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -49,6 +50,7 @@ from .models import (
     Floor,
     MerchandiseProduct,
     PlanogramItem,
+    ProductChannelPrice,
 )
 from .out_of_stock_orders import (
     add_out_of_stock_order,
@@ -1485,25 +1487,49 @@ def merchandise_floor_data(request, floor_id):
         "architectural": floor_plan["illustration"],
     })
 
+
 @require_GET
 def merchandise_products(request):
     search = request.GET.get("search", "").strip()[:100]
 
-    products = get_products(search)
-
-    # Efficiently load sales channels without individual queries
-    # for every product.
-    from django.db.models import prefetch_related_objects
-
-    prefetch_related_objects(products, "sales_channels")
+    products = get_products(search).prefetch_related(
+        "sales_channels",
+        "channel_prices__channel",
+    )
 
     product_data = []
 
     for product in products:
+
         channels = list(product.sales_channels.all())
-        channel_codes = [channel.code for channel in channels]
+
+        channel_codes = [
+            channel.code for channel in channels
+        ]
+
+        # Actual saved channel-price overrides.
+        channel_price_records = {
+            record.channel.code: record.selling_price
+            for record in product.channel_prices.all()
+        }
+
+        # Effective prices for assigned sales channels only.
+        channel_pricing = {}
+
+        for code in channel_codes:
+
+            if product.pricing_mode == "separate":
+                effective_channel_price = channel_price_records.get(
+                    code,
+                    product.effective_price,
+                )
+            else:
+                effective_channel_price = product.effective_price
+
+            channel_pricing[code] = str(effective_channel_price)
 
         product_data.append({
+
             "id": product.id,
             "external_id": product.external_id,
             "title": product.title,
@@ -1516,24 +1542,43 @@ def merchandise_products(request):
             "category": product.category,
             "brand": product.brand,
 
-            # Pricing
+            # Global pricing
             "price": str(product.price),
             "original_price": str(product.price),
+
             "api_discount_percentage": str(
                 product.api_discount_percentage
             ),
+
             "api_discount_price": str(
                 product.api_discount_price
             ),
+
             "selling_price": (
                 str(product.selling_price)
                 if product.selling_price is not None
                 else None
             ),
-            "effective_price": str(product.effective_price),
+
+            "effective_price": str(
+                product.effective_price
+            ),
+
             "actual_discount_percentage": str(
                 product.actual_discount_percentage
             ),
+
+            # Pricing mode
+            "pricing_mode": product.pricing_mode,
+
+            # Effective channel selling prices
+            "channel_pricing": channel_pricing,
+
+            # Actual channel-specific overrides only
+            "channel_price_overrides": {
+                code: str(price)
+                for code, price in channel_price_records.items()
+            },
 
             # Physical dimensions
             "weight": float(product.weight),
@@ -1545,14 +1590,19 @@ def merchandise_products(request):
             "stock": product.stock,
             "available": product.stock > 0,
 
-            # Sales channels
+            # Sales channels — independently represented
             "sales_channels": channel_codes,
+
             "is_available_in_store": (
                 "in_person" in channel_codes
             ),
-            "is_available_online": any(
-                code in ["online", "mobile"]
-                for code in channel_codes
+
+            "is_available_online": (
+                "online" in channel_codes
+            ),
+
+            "is_available_mobile": (
+                "mobile" in channel_codes
             ),
 
             # Images
@@ -1564,7 +1614,220 @@ def merchandise_products(request):
         "count": len(product_data),
     })
 
+@require_POST
+def merchandise_update_product_pricing(request, product_id):
+    """
+    Save global and channel-specific merchandise pricing.
 
+    Same mode:
+        Uses MerchandiseProduct.selling_price.
+        Removes channel-specific overrides.
+
+    Separate mode:
+        Uses ProductChannelPrice for individual channel overrides.
+        Retains the global price as the fallback.
+    """
+
+    try:
+        data = json.loads(request.body or b"{}")
+
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JsonResponse(
+            {"success": False, "error": "Invalid JSON request."},
+            status=400,
+        )
+
+    if not isinstance(data, dict):
+        return JsonResponse(
+            {"success": False, "error": "Invalid request data."},
+            status=400,
+        )
+
+    pricing_mode = data.get("pricing_mode")
+
+    if pricing_mode not in ("same", "separate"):
+        return JsonResponse(
+            {"success": False, "error": "Invalid pricing mode."},
+            status=400,
+        )
+
+    def parse_price(value, field_name):
+        if value is None:
+            return None
+
+        if isinstance(value, bool) or not isinstance(
+            value, (str, int, float)
+        ):
+            raise ValueError(
+                f"{field_name} must be a valid price."
+            )
+
+        try:
+            price = Decimal(str(value))
+
+        except (InvalidOperation, ValueError):
+            raise ValueError(
+                f"{field_name} must be a valid price."
+            )
+
+        if not price.is_finite() or price < 0:
+            raise ValueError(
+                f"{field_name} must be non-negative."
+            )
+
+        if price > Decimal("9999999999.99"):
+            raise ValueError(
+                f"{field_name} exceeds the maximum allowed price."
+            )
+
+        if price.as_tuple().exponent < -2:
+            raise ValueError(
+                f"{field_name} cannot have more than two decimal places."
+            )
+
+        return price
+
+    try:
+        if "selling_price" not in data:
+            raise ValueError("Global selling price is required.")
+
+        global_price = parse_price(
+            data["selling_price"],
+            "Global selling price",
+        )
+
+        channel_prices = data.get("channel_prices", {})
+
+        if not isinstance(channel_prices, dict):
+            raise ValueError(
+                "Channel prices must be an object."
+            )
+
+        allowed_codes = {
+            "in_person",
+            "online",
+            "mobile",
+        }
+
+        if not set(channel_prices.keys()).issubset(allowed_codes):
+            raise ValueError(
+                "An invalid sales channel was supplied."
+            )
+
+        if pricing_mode == "separate":
+
+            parsed_channel_prices = {
+                code: parse_price(
+                    value,
+                    f"{code} price",
+                )
+                for code, value in channel_prices.items()
+            }
+
+        else:
+            parsed_channel_prices = {}
+
+    except ValueError as exc:
+        return JsonResponse(
+            {"success": False, "error": str(exc)},
+            status=400,
+        )
+
+
+    with transaction.atomic():
+
+        product = get_object_or_404(
+            MerchandiseProduct.objects.select_for_update(),
+            pk=product_id,
+        )
+
+        # Retrieve the channels assigned to this product.
+        enabled_channels = {
+            channel.code: channel
+            for channel in product.sales_channels.all()
+        }
+
+        # Validate channel assignments BEFORE saving anything.
+        if pricing_mode == "separate":
+
+            invalid_channels = (
+                set(parsed_channel_prices.keys())
+                - set(enabled_channels.keys())
+            )
+
+            if invalid_channels:
+                return JsonResponse(
+                    {
+                        "success": False,
+                        "error": (
+                            "Pricing cannot be assigned to unavailable "
+                            "sales channels: "
+                            + ", ".join(sorted(invalid_channels))
+                        ),
+                    },
+                    status=400,
+                )
+
+        # All validation has passed.
+        # Save the global selling price and pricing mode.
+
+        product.selling_price = global_price
+        product.pricing_mode = pricing_mode
+
+        product.save(
+            update_fields=[
+                "selling_price",
+                "pricing_mode",
+                "updated_at",
+            ]
+        )
+
+        if pricing_mode == "same":
+
+            # Global price is authoritative.
+            # Remove any previous channel overrides.
+
+            product.channel_prices.all().delete()
+
+        else:
+
+            # Synchronize channel overrides.
+            #
+            # Missing or null values remove the override
+            # and restore the global-price fallback.
+
+            for code, channel in enabled_channels.items():
+
+                channel_price = parsed_channel_prices.get(code)
+
+                if channel_price is None:
+
+                    product.channel_prices.filter(
+                        channel=channel
+                    ).delete()
+
+                else:
+
+                    ProductChannelPrice.objects.update_or_create(
+                        product=product,
+                        channel=channel,
+                        defaults={
+                            "selling_price": channel_price,
+                        },
+                    )
+
+    return JsonResponse({
+        "success": True,
+        "message": "Product pricing saved successfully.",
+        "product_id": product.id,
+        "pricing_mode": product.pricing_mode,
+        "selling_price": (
+            str(product.selling_price)
+            if product.selling_price is not None
+            else None
+        ),
+        "effective_price": str(product.effective_price),
+    })
 
 def fixture_error_response(error):
     return JsonResponse(

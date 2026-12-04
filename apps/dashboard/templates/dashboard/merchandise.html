@@ -30,6 +30,7 @@ window.MERCHANDISE_FLOORS = [
 window.MERCHANDISE_URLS = {
     floor: "{% url 'dashboard:merchandise_floor_data' 999999 %}",
     products: "{% url 'dashboard:merchandise_products' %}",
+    productPricing: "{% url 'dashboard:merchandise_update_product_pricing' 999999 %}",
 
     addFixture: "{% url 'dashboard:merchandise_add_fixture' 999999 %}",
     deleteFixture: "{% url 'dashboard:merchandise_delete_fixture' 999999 %}",
