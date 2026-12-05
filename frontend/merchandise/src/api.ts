@@ -20,9 +20,16 @@ export interface MerchandiseUrls {
   deleteFixtureComponent: string
 }
 
+export interface MerchandiseFloorOption {
+  id: number
+  number: number
+  name: string
+}
+
 declare global {
   interface Window {
     MERCHANDISE_URLS: MerchandiseUrls
+    MERCHANDISE_FLOORS?: MerchandiseFloorOption[]
   }
 }
 

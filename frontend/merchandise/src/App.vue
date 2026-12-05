@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { apiRequest, merchandiseUrls, buildUrl } from './api'
+import type { MerchandiseFloorOption } from './api'
 
 interface Product {
   id: number
@@ -153,12 +154,6 @@ const editingFacings = ref<Record<number, number>>({})
 const updatingItemId = ref<number | null>(null)
 const removingItemId = ref<number | null>(null)
 
-interface FloorOption {
-  id: number
-  number: number
-  name: string
-}
-
 interface FloorData {
   floor: {
     id: number
@@ -187,9 +182,8 @@ interface FloorData {
   }>
 }
 
-const floors = (
-  window as Window & { MERCHANDISE_FLOORS?: FloorOption[] }
-).MERCHANDISE_FLOORS ?? []
+const floors: MerchandiseFloorOption[] =
+  window.MERCHANDISE_FLOORS ?? []
 
 const selectedFloorId = ref<number | null>(
   floors[0]?.id ?? null
@@ -199,6 +193,50 @@ const floorData = ref<FloorData | null>(null)
 const floorLoading = ref(false)
 const floorError = ref('')
 const selectedFixture = ref<number | null>(null)
+
+const clearingFloor = ref(false)
+
+async function clearSelectedFloor() {
+  const floorId = selectedFloorId.value
+
+  if (!floorId || clearingFloor.value) return
+
+  const confirmed = window.confirm(
+    'Are you sure you want to clear all fixtures and planogram data from this floor?'
+  )
+
+  if (!confirmed) return
+
+  clearingFloor.value = true
+  floorError.value = ''
+
+  try {
+    const url = buildUrl(
+      merchandiseUrls.clearFloor,
+      floorId
+    )
+
+    const response = await apiRequest<FixtureActionResponse>(
+      url,
+      { method: 'POST' }
+    )
+
+    if (!response.success) {
+      throw new Error(
+        response.error || 'Unable to clear floor.'
+      )
+    }
+
+    await loadFloor()
+
+  } catch (err) {
+    floorError.value = err instanceof Error
+      ? err.message
+      : 'Unable to clear floor.'
+  } finally {
+    clearingFloor.value = false
+  }
+}
 
 async function loadFloor() {
   ++planogramRequestId
@@ -491,6 +529,25 @@ const filteredProducts = computed(() => {
   )
 })
 
+const componentGroups = computed(() => {
+  if (!planogramData.value) return []
+
+  return planogramData.value.components.map(component => ({
+    ...component,
+    items: planogramData.value!.items.filter(
+      item => item.component_id === component.id
+    ),
+  }))
+})
+
+const unassignedComponentItems = computed(() => {
+  if (!planogramData.value) return []
+
+  return planogramData.value.items.filter(
+    item => item.component_id === null
+  )
+})
+
 function formatPrice(value: number | string | null | undefined): string {
   const amount = Number(value ?? 0)
 
@@ -739,6 +796,133 @@ async function refreshPlanogram() {
   await selectFixture(selectedFixture.value)
 }
 
+const draggedProductId = ref<number | null>(null)
+const dragOverProductId = ref<number | null>(null)
+const reorderingProducts = ref(false)
+
+async function reorderFixtureProducts(
+  orderedItems: PlanogramItem[]
+) {
+  if (!selectedFixture.value) return
+
+  floorError.value = ''
+
+  try {
+    const url = buildUrl(
+      merchandiseUrls.reorderFixtureProducts,
+      selectedFixture.value
+    )
+
+    const response = await apiRequest<{
+      success: boolean
+      message?: string
+      items?: Array<{
+        id: number
+        position: number
+      }>
+      error?: string
+    }>(url, {
+      method: 'POST',
+      body: JSON.stringify({
+        items: orderedItems.map((item, index) => ({
+          id: item.id,
+          position: index,
+        })),
+      }),
+    })
+
+    if (!response.success) {
+      throw new Error(
+        response.error || 'Unable to reorder fixture products.'
+      )
+    }
+
+    await refreshPlanogram()
+
+  } catch (err) {
+    floorError.value = err instanceof Error
+      ? err.message
+      : 'Unable to reorder fixture products.'
+  }
+}
+
+function handleProductDragStart(
+  event: DragEvent,
+  item: PlanogramItem
+) {
+  draggedProductId.value = item.id
+
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData(
+      'text/plain',
+      String(item.id)
+    )
+  }
+}
+
+function handleProductDragOver(
+  event: DragEvent,
+  item: PlanogramItem
+) {
+  event.preventDefault()
+
+  dragOverProductId.value = item.id
+}
+
+function handleProductDragLeave() {
+  dragOverProductId.value = null
+}
+
+async function handleProductDrop(
+  event: DragEvent,
+  targetItem: PlanogramItem
+) {
+  event.preventDefault()
+
+  const sourceId = draggedProductId.value
+
+  draggedProductId.value = null
+  dragOverProductId.value = null
+
+  if (
+    sourceId === null ||
+    sourceId === targetItem.id ||
+    !planogramData.value ||
+    reorderingProducts.value
+  ) {
+    return
+  }
+
+  const allItems = [
+    ...planogramData.value.items,
+  ].sort((a, b) => a.position - b.position)
+
+  const sourceIndex = allItems.findIndex(
+    item => item.id === sourceId
+  )
+
+  const targetIndex = allItems.findIndex(
+    item => item.id === targetItem.id
+  )
+
+  if (sourceIndex < 0 || targetIndex < 0) return
+
+  const reordered = [...allItems]
+
+  const [movedItem] = reordered.splice(sourceIndex, 1)
+
+  reordered.splice(targetIndex, 0, movedItem)
+
+  reorderingProducts.value = true
+
+  try {
+    await reorderFixtureProducts(reordered)
+  } finally {
+    reorderingProducts.value = false
+  }
+}
+
 async function addProductToFixture(
   externalId: number,
   quantity = 1,
@@ -868,22 +1052,24 @@ async function handleAddProduct(product: Product) {
   }
 }
 
-async function handleShelfChange(
+async function handleComponentChange(
   item: PlanogramItem,
   event: Event
 ) {
   const target = event.target as HTMLSelectElement
 
-  const shelfId = target.value
+  const componentId = target.value
     ? Number(target.value)
     : null
 
+  editingComponent.value[item.id] = componentId
+
   await updateFixtureItem(
     item.id,
-    item.quantity,
-    item.facings,
-    shelfId,
-    editingComponent.value[item.id] ?? item.component_id ?? null
+    editingQuantity.value[item.id] ?? item.quantity,
+    editingFacings.value[item.id] ?? item.facings,
+    item.shelf_id,
+    componentId
   )
 }
 
@@ -1064,6 +1250,25 @@ onUnmounted(() => {
             {{ floor.name }}
           </option>
         </select>
+
+        <!-- CLEAR FLOOR BUTTON -->
+        <button
+          type="button"
+          class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+          :disabled="clearingFloor || !selectedFloorId"
+          @click="clearSelectedFloor"
+        >
+          {{ clearingFloor ? 'Clearing...' : 'Clear Floor' }}
+        </button>
+
+        <button
+            type="button"
+            @click="loadFloor"
+            :disabled="floorLoading || clearingFloor"
+            class="rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+            >
+            {{ floorLoading ? 'Refreshing...' : 'Refresh Fixtures' }}
+        </button>
       </div>
 
       <p v-if="floorLoading" class="py-8 text-center text-gray-500">
@@ -1177,216 +1382,117 @@ onUnmounted(() => {
                 </p>
                 </div>
 
-                <!-- SHELVES -->
+                <!-- UNIVERSAL FIXTURE COMPONENT PRODUCT DISPLAY -->
 
                 <div class="space-y-5">
 
                 <section
-                    v-for="shelf in planogramData.shelves"
-                    :key="shelf.id"
+                    v-for="component in componentGroups"
+                    :key="component.id"
                     class="rounded-lg border border-gray-200 bg-gray-50 p-4"
                 >
-
                     <div class="mb-4 flex items-center justify-between">
-                    <h4 class="font-semibold text-gray-800">
-                        {{ shelf.name }}
-                    </h4>
+                    <div>
+                        <h4 class="font-semibold text-gray-800">
+                        {{ component.name }}
+                        </h4>
+
+                        <p class="text-xs text-gray-500">
+                        {{ component.type }}
+                        </p>
+                    </div>
 
                     <span class="text-xs text-gray-500">
-                        {{ shelf.items.length }} products
+                        {{ component.items.length }} products
                     </span>
                     </div>
 
                     <div
-                    v-if="shelf.items.length"
-                    class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
+                        v-if="component.items.length"
+                        class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
                     >
 
                     <article
-                    v-for="item in shelf.items"
-                    :key="item.id"
-                    class="rounded-lg border border-gray-200 bg-white p-3"
+                        v-for="item in component.items"
+                        :key="item.id"
+                        draggable="true"
+                        @dragstart="handleProductDragStart($event, item)"
+                        @dragover="handleProductDragOver($event, item)"
+                        @dragleave="handleProductDragLeave"
+                        @drop="handleProductDrop($event, item)"
+                        @dragend="handleProductDragLeave"
+                        :class="[
+                        'rounded-lg border bg-white p-3 transition',
+                        draggedProductId === item.id
+                            ? 'opacity-40'
+                            : 'opacity-100',
+                        dragOverProductId === item.id
+                            ? 'border-blue-500 ring-2 ring-blue-200'
+                            : 'border-gray-200',
+                        reorderingProducts
+                            ? 'pointer-events-none'
+                            : 'cursor-grab'
+                        ]"
                     >
-                    <!-- PRODUCT IMAGE -->
 
-                    <div class="flex h-24 items-center justify-center">
+                        <!-- PRODUCT IMAGE -->
+
+                        <div class="flex h-24 items-center justify-center">
                         <img
-                        v-if="item.thumbnail"
-                        :src="item.thumbnail"
-                        :alt="item.title"
-                        class="max-h-full max-w-full object-contain"
+                            v-if="item.thumbnail"
+                            :src="item.thumbnail"
+                            :alt="item.title"
+                            class="max-h-full max-w-full object-contain"
                         />
 
                         <span v-else class="text-xs text-gray-400">
-                        No image
+                            No image
                         </span>
-                    </div>
+                        </div>
 
-                    <!-- PRODUCT DETAILS -->
+                        <!-- PRODUCT DETAILS -->
 
-                    <h5 class="mt-2 text-sm font-semibold text-gray-800">
+                        <h5 class="mt-2 text-sm font-semibold text-gray-800">
                         {{ item.title || 'Product' }}
-                    </h5>
+                        </h5>
 
-                    <div class="mt-2 space-y-1 text-xs text-gray-500">
+                        <div class="mt-2 space-y-1 text-xs text-gray-500">
                         <p>Position: {{ item.position + 1 }}</p>
-                    </div>
+                        </div>
 
-                    <!-- QUANTITY -->
-
-                    <div class="mt-3">
-                        <label class="text-xs font-medium text-gray-600">
-                        Quantity
-                        </label>
-
-                        <input
-                        v-model.number="editingQuantity[item.id]"
-                        type="number"
-                        min="1"
-                        class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                        />
-                    </div>
-
-                    <!-- FACINGS -->
-
-                    <div class="mt-2">
-                        <label class="text-xs font-medium text-gray-600">
-                        Facings
-                        </label>
-
-                        <input
-                        v-model.number="editingFacings[item.id]"
-                        type="number"
-                        min="1"
-                        class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                        />
-                    </div>
-
-                <div class="mt-3">
-                    <label
-                        :for="`shelf-${item.id}`"
-                        class="block text-xs font-medium text-gray-600"
-                    >
-                        Assign to shelf
-                    </label>
-
-                    <select
-                        :id="`shelf-${item.id}`"
-                        :value="item.shelf_id ?? ''"
-                        :disabled="updatingItemId === item.id"
-                        @change="handleShelfChange(item, $event)"
-                        class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        <option value="">Unassigned</option>
-
-                        <option
-                        v-for="shelf in planogramData.shelves"
-                        :key="shelf.id"
-                        :value="shelf.id"
-                        >
-                        {{ shelf.name }}
-                        </option>
-                    </select>
-                </div>
-
-                    <!-- UPDATE -->
-
-                    <button
-                        type="button"
-                        class="mt-3 w-full rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                        :disabled="updatingItemId === item.id"
-                       @click="updateFixtureItem(
-                        item.id,
-                        editingQuantity[item.id] ?? item.quantity,
-                        editingFacings[item.id] ?? item.facings,
-                        editingShelf[item.id] ?? null,
-                        editingComponent[item.id] ?? item.component_id ?? null
-                        )"
-                    >
-                        {{ updatingItemId === item.id ? 'Updating...' : 'Update Product' }}
-                    </button>
-
-                    <!-- REMOVE -->
-
-                    <button
-                        type="button"
-                        class="mt-2 w-full rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-                        :disabled="removingItemId === item.id"
-                        @click="removeProductFromFixture(item.id)"
-                    >
-                        {{ removingItemId === item.id ? 'Removing...' : 'Remove Product' }}
-                    </button>
-
-                    </article>
-
-                    </div>
-
-                    <p v-else class="text-sm text-gray-400">
-                    No products assigned to this shelf.
-                    </p>
-
-                </section>
-
-                </div>
-
-                <!-- UNASSIGNED PRODUCTS -->
-
-                <section
-                v-if="planogramData.unassigned_items.length"
-                class="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4"
-                >
-                <h4 class="font-semibold text-gray-800">
-                    Unassigned Products
-                </h4>
-
-                <div class="mt-3 space-y-2">
-                    <div
-                    v-for="item in planogramData.unassigned_items"
-                    :key="item.id"
-                    class="flex items-center justify-between gap-3 rounded-md bg-white p-3"
-                    >
-                    <!-- PRODUCT INFORMATION -->
-
-                    <div class="min-w-0 flex-1">
-                        <p class="text-sm font-medium text-gray-800">
-                        {{ item.title || 'Product' }}
-                        </p>
-
-                        <p class="mt-1 text-xs text-gray-500">
-                        Quantity: {{ item.quantity }}
-                        </p>
-
-                        <!-- SHELF SELECTOR -->
+                        <!-- QUANTITY -->
 
                         <div class="mt-3">
-                        <label
-                            :for="`shelf-${item.id}`"
-                            class="block text-xs font-medium text-gray-600"
-                        >
-                            Assign to shelf
+                        <label class="text-xs font-medium text-gray-600">
+                            Quantity
                         </label>
 
-                        <select
-                            :id="`shelf-${item.id}`"
-                            :value="item.shelf_id ?? ''"
-                            :disabled="updatingItemId === item.id"
-                            @change="handleShelfChange(item, $event)"
-                            class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                            <option value="">Unassigned</option>
-
-                            <option
-                            v-for="shelf in planogramData.shelves"
-                            :key="shelf.id"
-                            :value="shelf.id"
-                            >
-                            {{ shelf.name }}
-                            </option>
-                        </select>
+                        <input
+                            v-model.number="editingQuantity[item.id]"
+                            type="number"
+                            min="1"
+                            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                        />
                         </div>
-                    </div>
 
-                    <div class="mt-3">
+                        <!-- FACINGS -->
+
+                        <div class="mt-2">
+                        <label class="text-xs font-medium text-gray-600">
+                            Facings
+                        </label>
+
+                        <input
+                            v-model.number="editingFacings[item.id]"
+                            type="number"
+                            min="1"
+                            class="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+                        />
+                        </div>
+
+                        <!-- UNIVERSAL COMPONENT ASSIGNMENT -->
+
+                        <div class="mt-3">
                         <label
                             :for="`component-${item.id}`"
                             class="block text-xs font-medium text-gray-600"
@@ -1396,45 +1502,130 @@ onUnmounted(() => {
 
                         <select
                             :id="`component-${item.id}`"
-                            v-model="editingComponent[item.id]"
+                            :value="item.component_id ?? ''"
                             :disabled="updatingItemId === item.id"
-                            @change="updateFixtureItem(
+                            @change="handleComponentChange(item, $event)"
+                            class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:opacity-50"
+                        >
+                            <option value="">Unassigned</option>
+
+                            <option
+                            v-for="option in planogramData.components"
+                            :key="option.id"
+                            :value="option.id"
+                            >
+                            {{ option.name }} ({{ option.type }})
+                            </option>
+                        </select>
+                        </div>
+
+                        <!-- UPDATE -->
+
+                        <button
+                        type="button"
+                        class="mt-3 w-full rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                        :disabled="updatingItemId === item.id"
+                        @click="updateFixtureItem(
                             item.id,
                             editingQuantity[item.id] ?? item.quantity,
                             editingFacings[item.id] ?? item.facings,
-                            editingShelf[item.id] ?? null,
-                            editingComponent[item.id] ?? null
-                            )"
-                            class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                            item.shelf_id,
+                            editingComponent[item.id] ?? item.component_id ?? null
+                        )"
                         >
-                            <option :value="null">Unassigned</option>
+                        {{ updatingItemId === item.id ? 'Updating...' : 'Update Product' }}
+                        </button>
 
-                            <option
+                        <!-- REMOVE -->
+
+                        <button
+                        type="button"
+                        class="mt-2 w-full rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                        :disabled="removingItemId === item.id"
+                        @click="removeProductFromFixture(item.id)"
+                        >
+                        {{ removingItemId === item.id ? 'Removing...' : 'Remove Product' }}
+                        </button>
+
+                    </article>
+
+                    </div>
+
+                    <p v-else class="text-sm text-gray-400">
+                    No products assigned to this component.
+                    </p>
+
+                </section>
+
+                </div>
+
+                <!-- UNASSIGNED COMPONENT PRODUCTS -->
+
+                <section
+                v-if="unassignedComponentItems.length"
+                class="mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4"
+                >
+                <h4 class="font-semibold text-gray-800">
+                    Unassigned Products
+                </h4>
+
+                <div class="mt-3 space-y-3">
+
+                    <div
+                    v-for="item in unassignedComponentItems"
+                    :key="item.id"
+                    class="flex flex-wrap items-center justify-between gap-3 rounded-md bg-white p-3"
+                    >
+
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-medium text-gray-800">
+                        {{ item.title || 'Product' }}
+                        </p>
+
+                        <p class="mt-1 text-xs text-gray-500">
+                        Quantity: {{ item.quantity }}
+                        · Facings: {{ item.facings }}
+                        </p>
+                    </div>
+
+                    <div class="min-w-0 flex-1">
+                        <label
+                        :for="`unassigned-component-${item.id}`"
+                        class="block text-xs font-medium text-gray-600"
+                        >
+                        Assign to fixture component
+                        </label>
+
+                        <select
+                        :id="`unassigned-component-${item.id}`"
+                        v-model="editingComponent[item.id]"
+                        :disabled="updatingItemId === item.id"
+                        @change="handleComponentChange(item, $event)"
+                        class="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
+                        >
+                        <option :value="null">Unassigned</option>
+
+                        <option
                             v-for="component in planogramData.components"
                             :key="component.id"
                             :value="component.id"
-                            >
+                        >
                             {{ component.name }} ({{ component.type }})
-                            </option>
+                        </option>
                         </select>
                     </div>
-
-                    <!-- REMOVE BUTTON -->
 
                     <button
                         type="button"
                         :disabled="removingItemId === item.id"
                         @click="removeProductFromFixture(item.id)"
-                        class="shrink-0 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="shrink-0 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-100 disabled:opacity-50"
                     >
-                        {{
-                        removingItemId === item.id
-                            ? 'Removing...'
-                            : 'Remove'
-                        }}
+                        {{ removingItemId === item.id ? 'Removing...' : 'Remove' }}
                     </button>
 
                     </div>
+
                 </div>
                 </section>
 
